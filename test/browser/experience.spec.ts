@@ -380,3 +380,37 @@ test('a question at the top stays visible after locating on a phone', async ({ p
   expect(panel.height).toBeLessThan(44);
   expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
 });
+
+test('a hidden original is not reported as located and does not fold the phone panel', async ({
+  page,
+  visit,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  await visit({ html: choice('不可见的原题') });
+  await expect(page.getByRole('log')).toContainText('已确认填入 1 / 1');
+  await openTab(page, '答题');
+  await page.locator('.questionLi').evaluate((el) => {
+    el.style.visibility = 'hidden';
+  });
+  await page.getByRole('button', { name: '定位第 1 题' }).click();
+  await expect(page.getByText(/原题已切换或不可见/)).toBeVisible({ timeout: 1800 });
+  await expect(page.getByRole('tablist')).toBeVisible();
+  expect(await calls(page)).toHaveLength(1);
+  expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
+});
+
+test('an invisible parent frame cannot report a successful jump to its question', async ({
+  page,
+  visit,
+}) => {
+  await visit(chapter(choice('已隐藏的框架', 'chapter'), { settings: { autoSubmit: false } }));
+  await expect(page.getByRole('log')).toContainText('已请求平台暂存');
+  await openTab(page, '答题');
+  await page.locator('#iframe').evaluate((el) => {
+    el.style.visibility = 'hidden';
+  });
+  await page.getByRole('button', { name: '定位第 1 题' }).click();
+  await expect(page.getByText(/原题已切换或不可见/)).toBeVisible({ timeout: 1800 });
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+  expect(await calls(page)).toHaveLength(1);
+});

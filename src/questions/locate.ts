@@ -1,5 +1,15 @@
 import { questionVersion, type Layout } from './read.ts';
 
+function shown(el: Element) {
+  if (!el.isConnected || el.closest('[hidden],[aria-hidden="true"]') || !el.getClientRects().length)
+    return false;
+  // visibility:hidden still has layout boxes. Check opacity on ancestors where supported.
+  if (el.checkVisibility)
+    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  return style?.visibility === 'visible' && style.opacity !== '0';
+}
+
 // A result can outlive the frame or a question reused in a single-page app.
 // Keep only a weak reference to the original node, never a page controller.
 export function locatorFor(root: HTMLElement, layout: Layout) {
@@ -8,22 +18,16 @@ export function locatorFor(root: HTMLElement, layout: Layout) {
   return () => {
     try {
       const el = ref.deref();
-      if (
-        !el?.isConnected ||
-        !el.getClientRects().length ||
-        el.closest('[hidden],[aria-hidden="true"]') ||
-        questionVersion(el, layout) !== version
-      )
-        return null;
-      let view: Window | null = el.ownerDocument.defaultView;
+      if (!el || !shown(el) || questionVersion(el, layout) !== version) return null;
+      // The userscript's window can be a wrapper around the page's window.
+      let doc = el.ownerDocument;
       const parents: Element[] = [];
-      while (view && view !== window) {
-        const frame: Element | null = view.frameElement;
-        if (!frame?.isConnected || !frame.getClientRects().length) return null;
+      while (doc !== document) {
+        const frame: Element | null | undefined = doc.defaultView?.frameElement;
+        if (!frame || !shown(frame)) return null;
         parents.push(frame);
-        view = frame.ownerDocument.defaultView;
+        doc = frame.ownerDocument;
       }
-      if (!view) return null;
       el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         el.animate?.(
