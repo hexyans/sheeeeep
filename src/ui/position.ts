@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { TargetedPointerEvent, HeaderHTMLAttributes } from 'preact';
+import type { TargetedPointerEvent, TargetedKeyboardEvent, HeaderHTMLAttributes } from 'preact';
 import type { PanelState } from '../core/config.ts';
 
 function bound(value: number, space: number) {
@@ -7,17 +7,33 @@ function bound(value: number, space: number) {
   return Math.max(edge, Math.min(space - edge, value));
 }
 
+type Drag = {
+  id: number;
+  startX: number;
+  startY: number;
+  left: number;
+  top: number;
+  position?: { x: number; y: number };
+  limits: { x: number; y: number };
+};
+
 export function usePosition(panel: PanelState, save: (next: PanelState) => void) {
   const ref = useRef<HTMLElement>(null);
-  const drag = useRef<{ id: number; dx: number; dy: number; x: number; y: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
 
-  function move(x: number | null, y: number | null) {
+  function limits() {
     const el = ref.current!;
-    const left = bound(
-      x ?? window.innerWidth - el.offsetWidth - 24,
-      window.innerWidth - el.offsetWidth,
-    );
-    const top = bound(y ?? 76, window.innerHeight - el.offsetHeight);
+    // Reserve the full height for a short log so the header stays anchored across tabs.
+    const height = panel.minimized
+      ? el.offsetHeight
+      : parseFloat(getComputedStyle(el).maxHeight) || el.offsetHeight;
+    return { x: window.innerWidth - el.offsetWidth, y: window.innerHeight - height };
+  }
+
+  function move(x: number | null, y: number | null, space = limits()) {
+    const el = ref.current!;
+    const left = bound(x ?? space.x - 24, space.x);
+    const top = bound(y ?? 76, space.y);
     el.style.left = left + 'px';
     el.style.top = top + 'px';
     return { x: left, y: top };
@@ -42,30 +58,59 @@ export function usePosition(panel: PanelState, save: (next: PanelState) => void)
     if (!state || e.pointerId !== state.id) return;
     drag.current = null;
     delete ref.current!.dataset.dragging;
-    save({ ...panel, x: Math.round(state.x), y: Math.round(state.y) });
+    const position = state.position;
+    if (!position || (position.x === state.left && position.y === state.top)) return;
+    save({ ...panel, x: Math.round(position.x), y: Math.round(position.y) });
   }
+
   const header: HeaderHTMLAttributes<HTMLElement> = {
     onPointerDown(e) {
-      if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest('button')) return;
+      const target = e.target as Element;
+      if (e.button !== 0 || !e.isPrimary || target.closest('button:not(.grip),select,label'))
+        return;
       const { left, top } = ref.current!.getBoundingClientRect();
-      e.currentTarget.setPointerCapture(e.pointerId);
+      // Preserve the grip's double-click target when capturing the pointer.
+      (target.closest('.grip') ?? e.currentTarget).setPointerCapture(e.pointerId);
       drag.current = {
         id: e.pointerId,
-        dx: e.clientX - left,
-        dy: e.clientY - top,
-        x: left,
-        y: top,
+        startX: e.clientX,
+        startY: e.clientY,
+        left,
+        top,
+        limits: limits(),
       };
-      ref.current!.dataset.dragging = 'true';
     },
     onPointerMove(e) {
       const state = drag.current;
       if (!state || e.pointerId !== state.id) return;
-      Object.assign(state, move(e.clientX - state.dx, e.clientY - state.dy));
+      const dx = e.clientX - state.startX,
+        dy = e.clientY - state.startY;
+      if (!state.position) {
+        if (Math.hypot(dx, dy) < 3) return;
+        ref.current!.dataset.dragging = 'true';
+      }
+      state.position = move(state.left + dx, state.top + dy, state.limits);
     },
     onLostPointerCapture: finish,
     onPointerUp: finish,
     onPointerCancel: finish,
   };
-  return { ref, header };
+  function reset() {
+    save({ ...panel, x: null, y: null });
+  }
+  function moveWithKey(e: TargetedKeyboardEvent<HTMLButtonElement>) {
+    if (e.key === 'Home') {
+      e.preventDefault();
+      reset();
+      return;
+    }
+    const step = e.shiftKey ? 48 : 12;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    const { left, top } = ref.current!.getBoundingClientRect();
+    save({ ...panel, ...move(left + dx, top + dy) });
+  }
+  return { ref, header, moveWithKey, reset };
 }

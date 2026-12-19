@@ -11,7 +11,7 @@ export function runPage(page: Page, task: Task) {
   progress.log(`已进入${pages[page]}。`);
   if (page === 'course') {
     progress.log('打开章节或作业后，助手会在对应页面处理任务。');
-    if (!settings.apiKey) progress.log('答题前请先配置模型和 API Key。', 'info', 'settings');
+    if (!settings.apiKey) progress.log('答题前请先配置模型和 API Key。');
   } else if (page === 'chapter') {
     watchChapter(task);
   } else {

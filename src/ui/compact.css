@@ -1,0 +1,164 @@
+@media (max-width: 392px) {
+  .undo span {
+    display: none;
+  }
+}
+@media (max-width: 335px) {
+  .panel {
+    --pad: 12px;
+  }
+  .version {
+    display: none;
+  }
+  .head-actions {
+    gap: 1px;
+  }
+  .head-actions button:not(.icon) {
+    padding-inline: 7px;
+  }
+  .mini-summary {
+    display: none;
+  }
+  .summary {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .filter {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .summary strong {
+    font-size: 12px;
+  }
+  .summary strong b {
+    font-size: 15px;
+  }
+  .result {
+    column-gap: 6px;
+  }
+  .entry {
+    column-gap: 7px;
+  }
+  .entry time {
+    font-size: 10px;
+  }
+  .overview-title strong {
+    font-size: 14px;
+  }
+  .overview-detail {
+    column-gap: 5px;
+  }
+  footer {
+    gap: 5px;
+  }
+  footer button.primary,
+  footer button.secondary {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .preferences select {
+    max-width: 44%;
+  }
+  .row {
+    font-size: 12px;
+  }
+}
+@media (max-height: 510px) {
+  header {
+    height: 40px;
+  }
+  .overview {
+    padding-block: 9px;
+  }
+  .toolbar {
+    margin-block: 4px 0;
+  }
+  footer {
+    padding-block: 6px;
+  }
+  .answer-head {
+    padding-block: 6px;
+  }
+  progress {
+    margin: 4px 0 7px;
+  }
+}
+@media (max-height: 405px) {
+  header {
+    height: 38px;
+  }
+  nav button {
+    min-height: 31px;
+  }
+  .overview {
+    padding-block: 7px;
+  }
+  .overview-detail,
+  .overview progress,
+  .empty-icon {
+    display: none;
+  }
+  .overview-title strong {
+    font-size: 13px;
+  }
+  .live {
+    font-size: 11px;
+  }
+  .empty {
+    min-height: 0;
+    padding: 7px;
+    gap: 5px;
+    overflow: auto;
+    justify-content: flex-start;
+  }
+  .section-links {
+    padding-block: 3px;
+  }
+  .answer-head {
+    padding-block: 6px;
+  }
+  .filter {
+    min-height: 23px;
+  }
+  progress {
+    margin: 4px 0 7px;
+    height: 3px;
+  }
+  .summary strong b {
+    font-size: 16px;
+  }
+  .search input {
+    min-height: 30px;
+  }
+  .entry {
+    padding-block: 5px;
+  }
+  footer {
+    padding-block: 5px;
+  }
+  footer button.primary,
+  footer button.secondary {
+    min-height: 28px;
+  }
+  form footer [role='status'] {
+    max-height: 40px;
+  }
+}
+@media (max-height: 300px) {
+  .overview,
+  progress {
+    display: none;
+  }
+  .answer-head {
+    padding-block: 3px;
+  }
+  .section-links {
+    padding-block: 1px;
+  }
+  .section-links button {
+    min-height: 25px;
+  }
+  .summary {
+    margin-bottom: 2px;
+  }
+}

@@ -10,21 +10,57 @@ interface Props {
   model: Model;
   visible: boolean;
   enabled: boolean;
+  onDirty: (dirty: boolean) => void;
+  destination: { current: SettingsSection | null };
 }
 
 type BooleanField = {
   [K in keyof Settings]: Settings[K] extends boolean ? K : never;
 }[keyof Settings];
 
-export function SettingsPanel({ settings, apply, model, visible, enabled }: Props) {
+const sections = ['模型', '章节', '答题', '迁移'] as const;
+export type SettingsSection = (typeof sections)[number];
+export function SettingsPanel({
+  settings,
+  apply,
+  model,
+  visible,
+  enabled,
+  onDirty,
+  destination,
+}: Props) {
   const [draft, setDraft] = useState(settings);
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [section, setSection] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const offset = useRef(0);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const controller = useRef<AbortController | null>(null);
   const dirty = Object.keys(draft).some(
     (key) => draft[key as keyof Settings] !== settings[key as keyof Settings],
   );
+  useLayoutEffect(() => {
+    onDirty(dirty);
+  }, [dirty, onDirty]);
+  useLayoutEffect(() => {
+    if (!visible) return setConfirmReset(false);
+    if (destination.current) {
+      jump(sections.indexOf(destination.current));
+      destination.current = null;
+    } else if (scroller.current) {
+      scroller.current.scrollTop = offset.current;
+    }
+  }, [visible, destination]);
+  function jump(index: number) {
+    const el = scroller.current;
+    const target = el?.querySelectorAll('section')[index];
+    if (!el || !target) return;
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+    target.focus({ preventScroll: true });
+    setSection(index);
+  }
   function cancel() {
     controller.current?.abort();
     controller.current = null;
@@ -44,6 +80,7 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
   function edit(changes: Partial<Settings>) {
     cancel();
     setNotice(undefined);
+    setConfirmReset(false);
     setDraft({ ...draft, ...changes });
   }
 
@@ -76,6 +113,13 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
 
   function save() {
     cancel();
+    setConfirmReset(false);
+    const invalid = scroller.current?.querySelector<HTMLInputElement>('input:invalid');
+    if (invalid) {
+      invalid.focus();
+      setNotice({ text: '请检查标记的输入框及数值范围。', error: true });
+      return;
+    }
     try {
       setDraft(apply(draft));
       setShow(false);
@@ -115,8 +159,10 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
     );
   }
 
+  if (!visible) return null;
   return (
     <form
+      noValidate
       class="settings"
       onSubmit={(e) => {
         e.preventDefault();
@@ -124,9 +170,37 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
       }}
       autocomplete="off"
     >
-      <div class="scroll preferences">
-        <section>
+      <div class="section-links" role="group" aria-label="设置分组">
+        {sections.map((label, index) => (
+          <button
+            type="button"
+            key={index}
+            aria-pressed={section === index}
+            onClick={() => jump(index)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div
+        class="scroll preferences"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (!el.clientHeight) return;
+          offset.current = el.scrollTop;
+          const top = el.getBoundingClientRect().top;
+          let current = 0;
+          el.querySelectorAll('section').forEach((section, i) => {
+            if (section.getBoundingClientRect().top <= top + 12) current = i;
+          });
+          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 3) current = sections.length - 1;
+          setSection(current);
+        }}
+      >
+        <section tabIndex={-1} aria-label="模型服务">
           <h3>
+            <Icon name="plug" />
             模型服务
             <button type="button" class="link" onClick={testing ? cancel : test}>
               {testing ? '取消测试' : '测试连接'}
@@ -183,7 +257,7 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
               </button>
             </div>
           </div>
-          <p class="hint">仅填写可信端点。测试会发送一条简短消息，可能消耗模型额度。</p>
+          <p class="hint">仅填写可信端点。测试连接可能消耗少量模型额度。</p>
           <label class="row">
             思考强度
             <select
@@ -212,10 +286,13 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
             </label>
           )}
           {toggle('sendImages', '发送题目图片')}
-          <p class="hint">答题时会将题干和选项发给所选模型。关闭图片发送后，图片题需手动处理。</p>
+          <p class="hint">题干和选项会发给模型。关闭后请手动处理图片题。</p>
         </section>
-        <section>
-          <h3>学习通 · 章节</h3>
+        <section tabIndex={-1} aria-label="学习通章节">
+          <h3>
+            <Icon name="book" />
+            学习通 · 章节
+          </h3>
           <label class="row">
             播放速率
             <select
@@ -236,16 +313,22 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
           {draft.autoSubmit && numberInput('submitThreshold', '提交所需填入率（%）')}
           <p class="hint">填入率不代表正确率。开启自动提交后，达到门槛就会请求提交章节作业。</p>
         </section>
-        <section>
-          <h3>答题与切换</h3>
+        <section tabIndex={-1} aria-label="答题与切换">
+          <h3>
+            <Icon name="answers" />
+            答题与切换
+          </h3>
           {toggle('nextExam', '学习通考试自动切题')}
           {toggle('nextZhs', '智慧树自动切题')}
           {numberInput('interval', '答题与切换间隔（秒）', 1)}
           {numberInput('similarity', '选项匹配相似度（%）')}
           <p class="hint">100% 要求选项文字完全匹配。模型直接返回选项字母时按字母定位。</p>
         </section>
-        <section>
-          <h3>从旧版迁移</h3>
+        <section tabIndex={-1} aria-label="从旧版迁移">
+          <h3>
+            <Icon name="import" />
+            从旧版迁移
+          </h3>
           <p class="hint">
             读取本站 0.01 版的播放、切换与答题偏好。保留当前模型配置和密钥，保存后生效。
           </p>
@@ -254,19 +337,56 @@ export function SettingsPanel({ settings, apply, model, visible, enabled }: Prop
           </button>
         </section>
         <div class="settings-actions">
-          <button type="button" class="plain" onClick={() => edit({ ...defaults })}>
-            恢复默认值
-          </button>
-          <button type="button" class="plain" onClick={() => edit(settings)} disabled={!dirty}>
-            撤销修改
-          </button>
+          {confirmReset ? (
+            <>
+              <p class="hint">将重置模型、密钥与学习偏好，保存前可撤销。</p>
+              <div class="confirm-buttons">
+                <button type="button" class="plain" onClick={() => setConfirmReset(false)}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  onClick={() => {
+                    edit({ ...defaults });
+                    setShow(false);
+                    jump(0);
+                  }}
+                >
+                  确认恢复
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="button" class="plain" onClick={() => setConfirmReset(true)}>
+              恢复默认值
+            </button>
+          )}
         </div>
       </div>
       <footer>
-        <div role="status" class={notice?.error ? 'error' : ''}>
-          {notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
+        <div role="status" class={notice?.error ? 'error' : notice ? 'success' : ''}>
+          {testing
+            ? '正在测试连接…'
+            : notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
         </div>
+        {dirty && (
+          <button
+            type="button"
+            class="plain undo"
+            aria-label="撤销修改"
+            title="撤销修改"
+            onClick={() => {
+              edit(settings);
+              setShow(false);
+            }}
+          >
+            <Icon name="undo" />
+            <span>撤销</span>
+          </button>
+        )}
         <button type="submit" class="primary">
+          <Icon name="check" />
           保存并应用
         </button>
       </footer>

@@ -43,6 +43,14 @@ const notices = await Promise.all(
 notices.unshift(
   await readFile('LICENSE', 'utf8').then((text) => text.trim().replaceAll('\r\n', '\n')),
 );
+const styles = await build({
+  entryPoints: ['src/ui/style.css'],
+  bundle: true,
+  minify: true,
+  charset: 'utf8',
+  write: false,
+  target: ['chrome109', 'firefox115', 'safari16'],
+});
 const result = await build({
   entryPoints: ['src/main.tsx'],
   bundle: true,
@@ -56,9 +64,8 @@ const result = await build({
   define: {
     __NAME__: JSON.stringify(name),
     __VERSION__: JSON.stringify(version),
-    __ICON__: JSON.stringify(icon),
+    __STYLE__: JSON.stringify(styles.outputFiles[0].text),
   },
-  loader: { '.css': 'text' },
   banner: { js: banner },
   footer: { js: `\n/*!\n${notices.join('\n\n')}\n*/` },
 });

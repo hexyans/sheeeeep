@@ -9,6 +9,7 @@ export async function playMedia(
 ) {
   const { progress, signal, settings } = task;
   const name = type === 'video' ? '视频' : '音频';
+  progress.setStage({ label: '加载' + name, hint: '等待播放器就绪' });
   progress.log(`正在加载${name}。`);
   const media = await waitFor(
     () => {
@@ -105,11 +106,29 @@ export async function playMedia(
           nextPlay = Date.now() + Math.max(1500, settings.interval * 1000);
         }
       }
-      if (!media.paused) {
+      if (media.paused) {
+        progress.setStage({
+          label: '等待播放',
+          hint: blocked ? '请点击页面或播放器' : '正在等待播放器响应',
+          warning: blocked,
+        });
+      } else {
         retries = 0;
         applyRate();
         if (!playing) progress.log(`正在播放${name}，当前速率 ${media.playbackRate} 倍。`);
         playing = true;
+        const duration =
+          Number.isFinite(media.duration) && media.duration >= 1
+            ? Math.floor(media.duration)
+            : undefined;
+        progress.setStage({
+          label: name + '播放中',
+          hint: media.playbackRate + ' 倍速',
+          elapsed: duration
+            ? Math.max(0, Math.min(duration, Math.floor(media.currentTime)))
+            : undefined,
+          duration,
+        });
       }
       await delay(500, signal);
     }

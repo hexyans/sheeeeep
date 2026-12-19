@@ -30,6 +30,7 @@ function completed(frame: Frame) {
 async function work(frame: Frame, task: Task) {
   const { doc, page } = frame;
   const { signal, settings, progress } = task;
+  progress.setStage({ label: '读取作业', hint: '等待题目加载' });
   progress.log('检测到章节作业。');
   const loaded = await waitFor(
     () => completed(frame) || doc.querySelector('.TiMu') !== null,
@@ -44,6 +45,7 @@ async function work(frame: Frame, task: Task) {
     progress.log('本页已请求提交，请核对平台状态。', 'warning');
     return false;
   }
+  progress.setStage(null);
   const count = await answerQuestions(doc, page, 'chapter', task);
   let coverage = count();
   if (!coverage.filled) {
@@ -60,6 +62,7 @@ async function work(frame: Frame, task: Task) {
     if (await pageAction(page, 'noSubmit', task)) progress.log('已请求平台暂存作业。');
     return false;
   }
+  progress.setStage({ label: '准备提交' });
   progress.log(`填入率已达 ${settings.submitThreshold}%，准备提交章节作业。`);
   await delay(settings.interval * 1000, signal);
   check(task);
@@ -83,6 +86,7 @@ async function work(frame: Frame, task: Task) {
   }
   submissions.add(doc);
   if (!(await pageAction(page, 'submitCheckTimes', task))) return false;
+  progress.setStage({ label: '等待确认' });
   progress.log('已请求提交，等待平台确认。');
   const confirmed = await waitFor(() => completed(frame), signal, 8000, 300);
   if (!confirmed) {
@@ -125,7 +129,11 @@ async function processFrame(frame: Frame, task: Task) {
     await playMedia(doc, kind, task, () => isFinished(element));
     return true;
   }
-  if (kind === 'document') return readDocument(frame, task);
+  if (kind === 'document') {
+    task.progress.setStage({ label: '查看文档', hint: '正在检查文档末页' });
+    return readDocument(frame, task);
+  }
+  task.progress.setStage({ label: '查看电子书', hint: '正在检查电子书末页' });
   const getAttr = Reflect.get(frame.page, 'getFrameAttr');
   const end = typeof getAttr === 'function' ? getAttr.call(frame.page, 'end') : null;
   if (end == null) throw new UserError('未获取到电子书末页，请手动阅读。');
@@ -165,6 +173,11 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
         }
         progress.stopPending();
       }
+      progress.setStage(
+        canAdvance
+          ? { label: '检查中', hint: '正在核对章节任务' }
+          : { label: '待核对', hint: '请查看下方提醒', warning: true },
+      );
       processed.add(next.doc);
       lastChange = Date.now();
       continue;
@@ -176,6 +189,7 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
     }
     if (loading || blocked || unknown || (!hasJobs && !finished)) {
       if (elapsed >= 15000) {
+        progress.setStage({ label: '待核对', hint: '请检查章节任务后重试', warning: true });
         progress.log(
           blocked
             ? '有无法访问的跨域任务，请手动检查。'
@@ -198,9 +212,11 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
       return;
     }
     if (!settings.nextChapter) {
+      progress.setStage({ label: '检查结束', hint: '自动下一章已关闭' });
       progress.log('本页任务已处理，自动下一章已关闭。', 'success');
       return;
     }
+    progress.setStage({ label: '准备切换', hint: '正在检查下一章' });
     await delay(settings.interval * 1000, signal);
     check(task);
     const latest = scanFrames(page);
@@ -215,9 +231,11 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
     const button =
       document.querySelector<HTMLElement>('.jb_btn.nextChapter, .nextChapter') ?? control;
     if (!button || !visible(button) || (control && !visible(control))) {
+      progress.setStage({ label: '检查结束', hint: '没有可用的下一章' });
       progress.log('没有可用的下一章。');
       return;
     }
+    progress.setStage({ label: '已请求切换', hint: '请在课程页面核对' });
     progress.log('正在前往下一章。', 'success');
     button.click();
     return;

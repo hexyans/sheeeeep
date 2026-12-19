@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { identifyPage } from './core/routes.ts';
 import { App } from './ui/app.tsx';
-import css from './ui/style.css';
+const css = __STYLE__;
 
 function start() {
   if (window.top !== window.self || !document.body) return;

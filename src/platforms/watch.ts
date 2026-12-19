@@ -15,11 +15,20 @@ export function watchPage<T>(
     active?.controller.abort();
   };
   const refresh = () => {
-    if (!task.current() || task.signal.aborted) return stop();
+    if (task.signal.aborted) return stop();
+    // A SPA may leave and restore the URL between two route checks.
+    // Cancel stale work immediately, but keep watching until unmounted.
+    if (!task.current()) {
+      active?.controller.abort();
+      active = undefined;
+      task.progress.stopPending();
+      return;
+    }
     const page = read();
     if (active && equal(active.page, page)) return;
     active?.controller.abort();
     task.progress.stopPending();
+    task.progress.setStage(null);
     const controller = new AbortController();
     active = { page, controller };
     const child = {
@@ -34,6 +43,8 @@ export function watchPage<T>(
         await run(page, child);
       } catch (error) {
         if (!cancelled(error) && child.current()) {
+          child.progress.stopPending();
+          child.progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
           child.progress.log(messageOf(error, '任务未完成，请检查页面后重试。'), 'error');
         }
       }

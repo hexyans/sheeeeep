@@ -7,6 +7,8 @@ import {
   saveEnabled,
   savePanel,
   saveSettings,
+  loadTheme,
+  saveTheme,
   validateSettings,
 } from '../src/core/config.ts';
 import { identifyPage, isCourseImage, matches } from '../src/core/routes.ts';
@@ -189,5 +191,35 @@ test('matches only supported hosts and routes, including school prefixes', () =>
     'https://pic.chaoxing.com.untrusted.org/',
   ]) {
     assert.equal(isCourseImage(new URL(source), 'https://host.edu.cn'), false);
+  }
+});
+
+test('the theme is independent of credentials, task settings, and invalid values', () => {
+  const storage = memory();
+  assert.equal(loadTheme(storage), 'auto');
+  saveTheme(storage, 'dark');
+  assert.equal(loadTheme(storage), 'dark');
+  assert.deepEqual(loadConfig(storage).settings, defaults);
+  assert.equal(storage.data.size, 1);
+  storage.set('sheeeeep:theme', 'unsupported');
+  assert.equal(loadTheme(storage), 'auto');
+});
+
+test('a storage error never pairs updated preferences with the previous credential', () => {
+  for (const failure of ['settings', 'credential']) {
+    const store = memory();
+    const saved = saveSettings(store, { ...defaults, apiKey: 'first-key' });
+    const broken = {
+      get: store.get,
+      set: (k: string, v: string | boolean) => {
+        if (k.includes(failure)) throw new Error('storage full');
+        store.set(k, v);
+      },
+    };
+    assert.throws(
+      () => saveSettings(broken, { ...saved, model: 'second', apiKey: 'second-key' }),
+      /storage full/,
+    );
+    assert.deepEqual(loadConfig(store).settings, saved);
   }
 });

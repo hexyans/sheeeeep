@@ -47,7 +47,18 @@ const keys = {
   credential: 'sheeeeep:credential:v1',
   enabled: 'sheeeeep:enabled',
   panel: 'sheeeeep:panel',
+  theme: 'sheeeeep:theme',
 };
+
+export type Theme = 'auto' | 'light' | 'dark';
+export function loadTheme(storage: StorageAdapter): Theme {
+  const theme = storage.get(keys.theme);
+  return theme === 'light' || theme === 'dark' ? theme : 'auto';
+}
+
+export function saveTheme(storage: StorageAdapter, theme: Theme) {
+  storage.set(keys.theme, theme);
+}
 
 type RecordValue = Record<string, unknown>;
 function record(value: unknown): RecordValue {
@@ -209,8 +220,18 @@ export function loadConfig(storage: StorageAdapter) {
 export function saveSettings(storage: StorageAdapter, input: Settings) {
   const settings = validateSettings(input);
   const { apiKey, ...preferences } = settings;
-  storage.set(keys.settings, JSON.stringify(preferences));
+  const previous = storage.get(keys.credential);
+  // Keep the two records consistent if the manager runs out of quota.
   storage.set(keys.credential, JSON.stringify({ endpoint: preferences.endpoint, apiKey }));
+  try {
+    storage.set(keys.settings, JSON.stringify(preferences));
+  } catch (error) {
+    storage.set(
+      keys.credential,
+      typeof previous === 'string' ? previous : JSON.stringify(record(previous)),
+    );
+    throw error;
+  }
   return settings;
 }
 

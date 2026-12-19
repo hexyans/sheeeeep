@@ -5,6 +5,7 @@ import type { Settings } from '../core/config.ts';
 import type { Answer, Problem } from './answers.ts';
 import { textReader, plainText } from './font.ts';
 import { fillQuestion } from './fill.ts';
+import { locatorFor } from './locate.ts';
 import { readQuestion, roots, type Layout } from './read.ts';
 
 // Cache only verified suggestions. Both the settings snapshot and live
@@ -64,14 +65,14 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
   const start = progress.append(
     questions.map((q) => q.problem.stem || '无法读取题干'),
     settings.apiKey ? '' : '尚未配置 API Key。',
+    elements.map((root) => locatorFor(root, layout)),
   );
   const verified = new Map<number, () => boolean>();
   const saved = history.get(settings) ?? new WeakMap<HTMLElement, Saved>();
   history.set(settings, saved);
   let requested = false;
-  progress.log(`识别到 ${questions.length} 道题。`, 'info', 'answers');
-  if (!settings.apiKey)
-    progress.log('请在设置中填写 API Key，保存后可开始答题。', 'warning', 'settings');
+  progress.log(`识别到 ${questions.length} 道题。`);
+  if (!settings.apiKey) progress.log('请在设置中填写 API Key，保存后可开始答题。', 'warning');
   try {
     for (const [index, question] of questions.entries()) {
       if (!settings.apiKey) break;
@@ -124,7 +125,7 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           suggestion ? `${suggestion}\n${message}` : message,
         );
         if (error instanceof ProviderUnavailable) {
-          progress.log(message + '已停止本页后续查询。', 'error', 'settings');
+          progress.log(message + '已停止本页后续查询。', 'error', 'model');
           break;
         }
       }
@@ -156,7 +157,6 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
     progress.log(
       `已确认填入 ${filled} / ${total} 道题。`,
       filled === total ? 'success' : 'warning',
-      'answers',
     );
     return count;
   } finally {

@@ -27,6 +27,10 @@ export interface Question {
   pending?: boolean;
 }
 
+export function rootSelector(layout: Layout) {
+  return layouts[layout].root;
+}
+
 export function roots(doc: Document, layout: Layout) {
   return [...doc.querySelectorAll<HTMLElement>(layouts[layout].root)].filter((root) => {
     if (root.closest('[hidden],[aria-hidden="true"]')) return false;
@@ -170,7 +174,9 @@ export function questionVersion(root: HTMLElement, layout: Layout) {
       : [],
   );
   const fields = options.length ? 0 : editableFields(root).length;
-  return [fields, source?.textContent, ...pictures, ...labels].join('\u0000');
+  return [root.id, root.dataset.id, fields, source?.textContent, ...pictures, ...labels].join(
+    '\u0000',
+  );
 }
 
 export function readQuestion(
