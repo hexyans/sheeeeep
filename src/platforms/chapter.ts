@@ -1,0 +1,212 @@
+import { delay, messageOf, UserError, waitFor } from '../core/async.ts';
+import { pageWindow } from '../core/gm.ts';
+import { check, cancelled, type Task } from '../core/progress.ts';
+import { answerQuestions, canSubmit } from '../questions/run.ts';
+import {
+  chapterPage,
+  isFinished,
+  runInFrame,
+  sameChapter,
+  scanFrames,
+  type Frame,
+} from './frames.ts';
+import { playMedia } from './media.ts';
+import { pageAction, visible, watchPage } from './watch.ts';
+
+const submissions = new WeakSet<Document>();
+
+function completed(frame: Frame) {
+  if (isFinished(frame.element)) return true;
+  const status = frame.doc.querySelector(
+    '.workStatus,.work-status,.status,.mark_info',
+  )?.textContent;
+  if (status && /已完成|待批阅|已提交/.test(status)) return true;
+  return (
+    !frame.doc.querySelector('.TiMu') &&
+    /已完成|待批阅|已提交/.test(frame.doc.body?.innerText ?? '')
+  );
+}
+
+async function work(frame: Frame, task: Task) {
+  const { doc, page } = frame;
+  const { signal, settings, progress } = task;
+  progress.log('检测到章节作业。');
+  const loaded = await waitFor(
+    () => completed(frame) || doc.querySelector('.TiMu') !== null,
+    signal,
+    10000,
+    200,
+  );
+  check(task);
+  if (!loaded) throw new UserError('章节作业加载超时，请检查后重试。');
+  if (completed(frame)) return true;
+  if (submissions.has(doc)) {
+    progress.log('本页已请求提交，请核对平台状态。', 'warning');
+    return false;
+  }
+  const count = await answerQuestions(doc, page, 'chapter', task);
+  let coverage = count();
+  if (!coverage.filled) {
+    progress.log('没有确认填入的题目，本次不会提交。', 'warning');
+    return false;
+  }
+  if (!settings.autoSubmit || !canSubmit(coverage, settings.submitThreshold)) {
+    progress.log(
+      settings.autoSubmit
+        ? `填入率未达 ${settings.submitThreshold}%，保留作业供核对。`
+        : '自动提交已关闭，请手动提交。',
+      'warning',
+    );
+    if (await pageAction(page, 'noSubmit', task)) progress.log('已请求平台暂存作业。');
+    return false;
+  }
+  progress.log(`填入率已达 ${settings.submitThreshold}%，准备提交章节作业。`);
+  await delay(settings.interval * 1000, signal);
+  check(task);
+  if (completed(frame)) return true;
+  coverage = count();
+  if (!canSubmit(coverage, settings.submitThreshold)) {
+    progress.log('填写结果已变化，已取消本次提交。', 'warning');
+    return false;
+  }
+  if (typeof Reflect.get(page, 'submitCheckTimes') !== 'function') {
+    progress.log('未找到确认提交功能，请手动提交。', 'warning');
+    return false;
+  }
+  if (!(await pageAction(page, 'btnBlueSubmit', task))) return false;
+  await delay(settings.interval * 500, signal);
+  check(task);
+  if (completed(frame)) return true;
+  if (!canSubmit(count(), settings.submitThreshold)) {
+    progress.log('确认前填写结果已变化，请手动核对。', 'warning');
+    return false;
+  }
+  submissions.add(doc);
+  if (!(await pageAction(page, 'submitCheckTimes', task))) return false;
+  progress.log('已请求提交，等待平台确认。');
+  const confirmed = await waitFor(() => completed(frame), signal, 8000, 300);
+  if (!confirmed) {
+    progress.log('尚未收到平台确认，已暂停自动跳转。', 'warning');
+    return false;
+  }
+  progress.log('平台已确认作业状态。', 'success');
+  return true;
+}
+
+async function readDocument(frame: Frame, task: Task) {
+  const scroll = () => {
+    check(task);
+    const viewer = frame.doc.querySelector<HTMLIFrameElement>('#panView');
+    const doc = viewer ? viewer.contentDocument : frame.doc;
+    if (!doc?.body || !doc.defaultView) throw new UserError('无法访问文档内容，请手动阅读。');
+    const top = Math.max(
+      doc.body.scrollHeight,
+      doc.documentElement.scrollHeight,
+      doc.scrollingElement?.scrollHeight ?? 0,
+    );
+    doc.defaultView.scrollTo({ top, behavior: 'smooth' });
+  };
+  scroll();
+  await delay(Math.max(5, task.settings.interval) * 1000, task.signal);
+  scroll();
+  task.progress.log('文档已滚动至末页。', 'success');
+  return true;
+}
+
+async function processFrame(frame: Frame, task: Task) {
+  const { kind, doc, element } = frame;
+  if (isFinished(element)) return true;
+  if (kind === 'work') return work(frame, task);
+  if (task.settings.questionsOnly) {
+    task.progress.log('已开启只答题，跳过其他任务。');
+    return true;
+  }
+  if (kind === 'video' || kind === 'audio') {
+    await playMedia(doc, kind, task, () => isFinished(element));
+    return true;
+  }
+  if (kind === 'document') return readDocument(frame, task);
+  const getAttr = Reflect.get(frame.page, 'getFrameAttr');
+  const end = typeof getAttr === 'function' ? getAttr.call(frame.page, 'end') : null;
+  if (end == null) throw new UserError('未获取到电子书末页，请手动阅读。');
+  if (!(await pageAction(pageWindow(), 'onchangepage', task, end))) return false;
+  task.progress.log('已请求显示电子书末页。');
+  return true;
+}
+
+async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
+  const { progress, signal, settings } = task;
+  progress.clearRows();
+  progress.log('正在检查章节任务。');
+  const processed = new WeakSet<Document>();
+  let canAdvance = true;
+  let lastChange = Date.now();
+  let hasJobs = false;
+  for (;;) {
+    check(task);
+    const { jobs, loading, blocked, finished } = scanFrames(page);
+    const next = jobs.find((job) => !processed.has(job.doc));
+    if (next) {
+      hasJobs = true;
+      try {
+        const success = await runInFrame(next, task, (child) => processFrame(next, child));
+        if (!success) canAdvance = false;
+      } catch (error) {
+        check(task);
+        if (!cancelled(error)) {
+          canAdvance = false;
+          progress.log(messageOf(error, '任务未完成，请手动检查。'), 'error');
+        }
+        progress.stopPending();
+      }
+      processed.add(next.doc);
+      lastChange = Date.now();
+      continue;
+    }
+    const elapsed = Date.now() - lastChange;
+    if (loading || blocked || (!hasJobs && !finished)) {
+      if (elapsed >= 15000) {
+        progress.log(
+          blocked
+            ? '有无法访问的跨域任务，请手动检查。'
+            : '未找到已加载的章节任务，可在页面加载后重新检查。',
+          'warning',
+        );
+        return;
+      }
+      await delay(400, signal);
+      continue;
+    }
+    if (elapsed < 1200) {
+      await delay(300, signal);
+      continue;
+    }
+    if (!canAdvance) {
+      progress.log('本章仍有待核对的任务，已停止自动跳转。', 'warning');
+      return;
+    }
+    if (!settings.nextChapter) {
+      progress.log('本页任务已处理，自动下一章已关闭。', 'success');
+      return;
+    }
+    await delay(settings.interval * 1000, signal);
+    check(task);
+    const latest = scanFrames(page);
+    if (latest.loading || latest.blocked || latest.jobs.some((job) => !processed.has(job.doc)))
+      continue;
+    const control = document.querySelector<HTMLElement>('#prevNextFocusNext');
+    const button =
+      document.querySelector<HTMLElement>('.jb_btn.nextChapter, .nextChapter') ?? control;
+    if (!button || !visible(button) || (control && !visible(control))) {
+      progress.log('没有可用的下一章。');
+      return;
+    }
+    progress.log('正在前往下一章。', 'success');
+    button.click();
+    return;
+  }
+}
+
+export function watchChapter(task: Task) {
+  watchPage(task, chapterPage, sameChapter, runChapter);
+}

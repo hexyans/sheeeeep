@@ -1,0 +1,113 @@
+import { check, type Task } from '../core/progress.ts';
+
+type Kind = 'work' | 'audio' | 'video' | 'document' | 'book';
+
+export function frameKind(src: string): Kind | null {
+  if (!src || src.startsWith('javascript:')) return null;
+  const path = src.split(/[?#]/, 1)[0]!.toLowerCase();
+  if (path.includes('/api/work')) return 'work';
+  if (path.includes('/video')) return 'video';
+  if (path.includes('/audio')) return 'audio';
+  if (/\/modules\/(?:pptx?|docx?|pdf)(?:[./]|$)/.test(path)) return 'document';
+  if (path.includes('/modules/innerbook')) return 'book';
+  return null;
+}
+
+function content(frame: HTMLIFrameElement) {
+  try {
+    return frame.contentDocument;
+  } catch {
+    return null;
+  }
+}
+
+export function chapterPage() {
+  const frame =
+    document.querySelector<HTMLIFrameElement>(
+      'iframe#iframe, iframe#chapterIframe, iframe[name="iframe"]',
+    ) ??
+    document.querySelector<HTMLIFrameElement>('iframe[src*="/cards"]') ??
+    document.querySelector('iframe');
+  return { frame, src: frame?.src, doc: frame ? content(frame) : null };
+}
+
+type Page = ReturnType<typeof chapterPage>;
+
+export function sameChapter(left: Page, right: Page) {
+  return left.frame === right.frame && left.src === right.src && left.doc === right.doc;
+}
+
+export interface Frame {
+  element: HTMLIFrameElement;
+  kind: Kind;
+  doc: Document;
+  page: Window;
+  src: string;
+}
+
+export function isFinished(element: HTMLIFrameElement) {
+  return !!element.closest('.ans-job-finished');
+}
+
+export function scanFrames(page: Page) {
+  const jobs: Frame[] = [];
+  let loading = false;
+  let blocked = false;
+  let finished = 0;
+  const visit = (frame: HTMLIFrameElement) => {
+    if (frame.src.startsWith('javascript:')) return;
+    const doc = content(frame);
+    const kind = frameKind(frame.src || doc?.URL || '');
+    const marker = frame.parentElement?.querySelector('.ans-job-icon') || frame.closest('.ans-job');
+    const relevant = kind && (kind === 'work' || marker);
+    if (kind && isFinished(frame)) {
+      finished++;
+      return;
+    }
+    if (!doc || !frame.contentWindow) {
+      if (relevant || frame === page.frame) blocked = true;
+      return;
+    }
+    if (doc.readyState !== 'complete' || (doc.URL === 'about:blank' && !!frame.src)) {
+      if (relevant || frame === page.frame || marker) loading = true;
+      return;
+    }
+    if (relevant) {
+      jobs.push({ element: frame, kind, doc, page: frame.contentWindow, src: frame.src });
+      return;
+    }
+    for (const nested of doc.querySelectorAll('iframe')) visit(nested);
+  };
+  if (page.frame) {
+    if (frameKind(page.frame.src)) {
+      for (const frame of document.querySelectorAll('iframe')) visit(frame);
+    } else visit(page.frame);
+  }
+  return { jobs, loading, blocked, finished };
+}
+
+// A nested task can navigate independently of the main chapter iframe.
+export async function runInFrame<T>(frame: Frame, task: Task, run: (task: Task) => Promise<T>) {
+  check(task);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const current = () =>
+    task.current() &&
+    !task.signal.aborted &&
+    frame.element.isConnected &&
+    content(frame.element) === frame.doc &&
+    frame.element.src === frame.src;
+  const timer = setInterval(() => {
+    if (!current()) abort();
+  }, 250);
+  task.signal.addEventListener('abort', abort, { once: true });
+  try {
+    const child = { ...task, signal: controller.signal, current };
+    check(child);
+    return await run(child);
+  } finally {
+    clearInterval(timer);
+    task.signal.removeEventListener('abort', abort);
+    abort();
+  }
+}

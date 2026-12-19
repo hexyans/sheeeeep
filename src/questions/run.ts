@@ -1,0 +1,109 @@
+import { delay, messageOf, UserError } from '../core/async.ts';
+import { check, cancelled, type Task } from '../core/progress.ts';
+import { textReader, plainText } from './font.ts';
+import { fillQuestion } from './fill.ts';
+import { readQuestion, roots, type Layout } from './read.ts';
+
+export interface Coverage {
+  total: number;
+  filled: number;
+}
+
+export function canSubmit({ total, filled }: Coverage, threshold: number) {
+  return total > 0 && filled > 0 && filled <= total && filled * 100 >= threshold * total;
+}
+
+// Re-read the controls at the decision point. Receiving a model suggestion
+// alone gives no evidence that the site accepted it, or that it is correct.
+export async function answerQuestions(doc: Document, page: Window, layout: Layout, task: Task) {
+  const { progress, settings, signal, model } = task;
+  check(task);
+  const elements = roots(doc, layout);
+  if (!elements.length) throw new UserError('暂未识别到题目，请等待页面加载后重试。');
+  const reader = layout !== 'zhs' && settings.apiKey ? await textReader(doc, signal) : plainText;
+  check(task);
+  const questions = elements.map((root) => readQuestion(root, layout, reader));
+  const start = progress.append(questions.map((q) => q.problem.stem || '无法读取题干'));
+  const verified = new Map<number, () => boolean>();
+  progress.log(`识别到 ${questions.length} 道题。`, 'info', 'answers');
+  if (!settings.apiKey)
+    progress.log('请在设置中填写 API Key，保存后可开始答题。', 'warning', 'settings');
+  try {
+    for (const [index, question] of questions.entries()) {
+      check(task);
+      const id = start + index;
+      const { root, problem, issue } = question;
+      let suggestion = '';
+      try {
+        if (issue) throw new UserError(issue);
+        if (!settings.apiKey) throw new UserError('尚未配置 API Key。');
+        const ensureCurrent = () => {
+          check(task);
+          if (!root.isConnected || root.ownerDocument !== doc)
+            throw new UserError('页面已切换，已停止填写。');
+        };
+        const ensureSameQuestion = () => {
+          ensureCurrent();
+          const latest = readQuestion(root, layout, reader);
+          if (latest.issue || JSON.stringify(latest.problem) !== JSON.stringify(problem)) {
+            throw new UserError('题目内容已变化，已跳过。');
+          }
+        };
+        if (index > 0) await delay(settings.interval * 1000, signal);
+        ensureSameQuestion();
+        progress.mark(id, 'asking');
+        const answer = await model.answer(problem, settings, signal);
+        ensureSameQuestion();
+        suggestion = answer.values.join('、');
+        const confirmed = await fillQuestion(question, answer, page, signal, ensureCurrent);
+        ensureCurrent();
+        verified.set(id, () => {
+          ensureSameQuestion();
+          return confirmed();
+        });
+        progress.mark(id, 'filled', suggestion);
+      } catch (error) {
+        check(task);
+        if (cancelled(error)) throw error;
+        const message = messageOf(error, '页面未能处理这道题，请手动核对。');
+        progress.mark(
+          id,
+          suggestion ? 'review' : 'failed',
+          suggestion ? `${suggestion}\n${message}` : message,
+        );
+      }
+    }
+    check(task);
+    const count = (): Coverage => {
+      check(task);
+      const currentRoots = roots(doc, layout);
+      if (
+        currentRoots.length !== elements.length ||
+        elements.some((el, i) => el !== currentRoots[i])
+      ) {
+        throw new UserError('题目列表已变化，请重新检查本页。');
+      }
+      let filled = 0;
+      for (const [id, verify] of verified) {
+        let ok = false;
+        try {
+          ok = verify();
+        } catch {
+          check(task);
+        }
+        if (ok) filled++;
+        else progress.mark(id, 'review', '内容已变化，请重新核对。');
+      }
+      return { filled, total: questions.length };
+    };
+    const { filled, total } = count();
+    progress.log(
+      `已确认填入 ${filled} / ${total} 道题。`,
+      filled === total ? 'success' : 'warning',
+      'answers',
+    );
+    return count;
+  } finally {
+    if (!signal.aborted) progress.stopPending();
+  }
+}
