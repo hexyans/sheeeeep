@@ -5,7 +5,7 @@ import css from './ui/style.css';
 
 function start() {
   if (window.top !== window.self || !document.body) return;
-  const id = 'hexcourse-root';
+  const id = `${__NAME__}-root`;
   if (document.getElementById(id)) return;
   let activeUrl = '';
   let host: HTMLElement | undefined;

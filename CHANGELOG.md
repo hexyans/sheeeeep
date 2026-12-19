@@ -4,7 +4,7 @@
 
 ### 升级提示
 
-- 脚本更名为 `hexcourse`，安装文件为 `hexcourse.user.js`。请停用旧版再使用。若管理器未沿用旧存储，可在设置底部导入同站点的旧版偏好，并手动配置模型。
+- 仓库和脚本统一更名为 `sheeeeep`。请停用旧版后安装 [sheeeeep.user.js](https://github.com/hexyans/sheeeeep/releases/download/v0.2.0/sheeeeep.user.js)。若管理器未沿用旧存储，可在设置底部导入同站点的旧版偏好，并手动配置模型。
 - 章节作业默认自动提交，门槛为 **100% 已确认填入**。原“正确率”设置按填入率迁移，模型无法保证答案正确。独立作业和考试由用户最终提交。
 
 ### 使用体验

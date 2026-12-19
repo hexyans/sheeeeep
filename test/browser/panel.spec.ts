@@ -6,17 +6,45 @@ test('only one panel mounts in a closed shadow tree with duplicate injection', a
   visit,
 }) => {
   await visit({ url: urls.course, closed: true });
-  await page.addScriptTag({ content: readFileSync('hexcourse.user.js', 'utf8') });
-  await expect(page.locator('#hexcourse-root')).toHaveCount(1);
+  await page.addScriptTag({ content: readFileSync('sheeeeep.user.js', 'utf8') });
+  await expect(page.locator('#sheeeeep-root')).toHaveCount(1);
   expect(
-    await page.locator('#hexcourse-root').evaluate((el) => el.shadowRoot === null),
+    await page.locator('#sheeeeep-root').evaluate((el) => el.shadowRoot === null),
   ).toBeTruthy();
   expect(await calls(page)).toEqual([]);
 });
 
+test('the full name and both controls fit in compact and normal headers', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  const header = page.getByRole('complementary').locator('header');
+  for (const width of [1120, 366, 320, 280]) {
+    await page.setViewportSize({ width, height: 560 });
+    for (const name of ['最小化', '展开面板']) {
+      await expect(header.locator('h2')).toHaveText('sheeeeep');
+      await expect
+        .poll(() =>
+          header.evaluate((el) => {
+            const label = el.querySelector('h2')!;
+            const last = el.querySelector('button:last-of-type')!;
+            return (
+              label.clientHeight <= parseFloat(getComputedStyle(label).lineHeight) + 1 &&
+              last.getBoundingClientRect().right <= el.getBoundingClientRect().right &&
+              el.scrollWidth <= el.clientWidth
+            );
+          }),
+        )
+        .toBe(true);
+      await page.getByRole('button', { name }).click();
+    }
+  }
+});
+
 test('no UI, model call or config write on an unrelated campus page', async ({ page, visit }) => {
   await visit({ url: 'https://news.edu.cn/search?return=/mycourse/studentstudy' });
-  await expect(page.locator('#hexcourse-root')).toHaveCount(0);
+  await expect(page.locator('#sheeeeep-root')).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
   expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
 });
@@ -30,9 +58,9 @@ test('settings are staged, tested, and saved separately from the credential', as
     settings: { apiKey: 'first-key' },
     html: `<script>localStorage.config='{"llm":{"endpoint":"https://untrusted.example"}}'</script>`,
   });
-  const panel = page.getByRole('complementary', { name: 'hexcourse' });
+  const panel = page.getByRole('complementary', { name: 'sheeeeep' });
   await expect(panel).toBeVisible();
-  await expect(panel.locator('h2')).toHaveText('hexcourse');
+  await expect(panel.locator('h2')).toHaveText('sheeeeep');
   await expect(panel.locator('.version')).toHaveText(
     'v' + JSON.parse(readFileSync('package.json', 'utf8')).version,
   );
@@ -65,8 +93,8 @@ test('settings are staged, tested, and saved separately from the credential', as
   await page.getByRole('button', { name: '保存并应用' }).click();
   await expect(page.getByRole('status')).toContainText('设置已保存');
   const saved = await page.evaluate(() => window.harness.saved);
-  expect(saved['hexcourse:settings:v1']).not.toContain('new-key');
-  expect(saved['hexcourse:credential:v1']).toContain('new-key');
+  expect(saved['sheeeeep:settings:v1']).not.toContain('new-key');
+  expect(saved['sheeeeep:credential:v1']).toContain('new-key');
   expect(await page.evaluate(() => localStorage.config)).toBe(
     '{"llm":{"endpoint":"https://untrusted.example"}}',
   );
@@ -91,7 +119,7 @@ test('supports keyboard tabs and pointer dragging without writing on every move'
     .toBeLessThan(110);
   expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
   await page.mouse.up();
-  await expect.poll(() => page.evaluate(() => window.harness.writes)).toEqual(['hexcourse:panel']);
+  await expect.poll(() => page.evaluate(() => window.harness.writes)).toEqual(['sheeeeep:panel']);
   await page.getByRole('tab', { name: '日志' }).press('End');
   await expect(page.getByRole('tab', { name: '设置' })).toBeFocused();
   await page.setViewportSize({ width: 320, height: 420 });
@@ -126,7 +154,7 @@ test('disabled startup, cancel test and resume without reloading', async ({ visi
   await page.getByRole('button', { name: '继续' }).click();
   await expect(page.getByRole('button', { name: '暂停' })).toBeVisible();
   expect(await page.evaluate(() => window.harness.aborted)).toBe(1);
-  expect(await page.evaluate(() => window.harness.saved['hexcourse:enabled'])).toBe(true);
+  expect(await page.evaluate(() => window.harness.saved['sheeeeep:enabled'])).toBe(true);
 });
 
 test('manual migration for a fresh installation ignores page-provided keys, endpoint and model', async ({
@@ -156,7 +184,7 @@ test('manual migration for a fresh installation ignores page-provided keys, endp
   expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
   await page.getByRole('button', { name: '保存并应用' }).click();
   const stored = await page.evaluate(() => window.harness.saved);
-  expect(JSON.parse(String(stored['hexcourse:settings:v1']))).toMatchObject({
+  expect(JSON.parse(String(stored['sheeeeep:settings:v1']))).toMatchObject({
     submitThreshold: 85,
     autoSubmit: false,
     rate: 2.5,

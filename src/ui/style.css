@@ -173,6 +173,7 @@ h2 {
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.65px;
+  white-space: nowrap;
 }
 .version {
   font-size: 11px;
@@ -501,6 +502,9 @@ input[role='switch']:checked {
 }
 input[role='switch']:checked::before {
   transform: translateX(14px);
+}
+.minimized .version {
+  display: none;
 }
 @media (max-width: 365px) {
   .panel {

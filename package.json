@@ -1,10 +1,15 @@
 {
-  "name": "hexcourse",
+  "name": "sheeeeep",
   "version": "0.2.0",
   "description": "学习通、智慧树课程助手，支持章节学习、答题和自定义模型",
   "private": true,
   "type": "module",
-  "author": "huami",
+  "author": "Hex Yans",
+  "homepage": "https://github.com/hexyans/sheeeeep",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hexyans/sheeeeep.git"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=24"

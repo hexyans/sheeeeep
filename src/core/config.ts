@@ -43,10 +43,10 @@ export interface PanelState {
 }
 
 const keys = {
-  settings: 'hexcourse:settings:v1',
-  credential: 'hexcourse:credential:v1',
-  enabled: 'hexcourse:enabled',
-  panel: 'hexcourse:panel',
+  settings: 'sheeeeep:settings:v1',
+  credential: 'sheeeeep:credential:v1',
+  enabled: 'sheeeeep:enabled',
+  panel: 'sheeeeep:panel',
 };
 
 type RecordValue = Record<string, unknown>;
@@ -179,22 +179,30 @@ export function validateSettings(input: Settings): Settings {
 export function loadConfig(storage: StorageAdapter) {
   let legacy = parse(storage.get('config'));
   if (!Object.keys(legacy).length) legacy = parse(storage.get('globalConfig'));
-  const current = storage.get(keys.settings);
+  // The unpublished hexcourse preview used a different prefix. Read its
+  // credential only with its own settings, never after an explicit save.
+  const saved = storage.get(keys.settings);
+  const current = saved ?? storage.get('hexcourse:settings:v1');
   const settings = readSettings(current == null ? legacySettings(legacy) : parse(current));
-  const credential = parse(storage.get(keys.credential));
+  const credential = parse(
+    storage.get(saved == null ? 'hexcourse:credential:v1' : keys.credential),
+  );
   if (current == null && Object.keys(legacy).length) {
     settings.apiKey = str(storage.get('llmApiKey'), '');
-  } else if (credential.endpoint === settings.endpoint) {
+  } else if (current != null && credential.endpoint === settings.endpoint) {
     settings.apiKey = str(credential.apiKey, '');
   }
-  const view = parse(storage.get(keys.panel));
+  const view = parse(storage.get(keys.panel) ?? storage.get('hexcourse:panel'));
   const position = Object.keys(view).length ? view : record(legacy.position);
   const panel: PanelState = {
     x: coordinate(position.x),
     y: coordinate(position.y),
     minimized: bool(view.minimized, bool(legacy.isMinus, false)),
   };
-  const enabled = bool(storage.get(keys.enabled), bool(legacy.enabled, true));
+  const enabled = bool(
+    storage.get(keys.enabled) ?? storage.get('hexcourse:enabled'),
+    bool(legacy.enabled, true),
+  );
   return { settings, panel, enabled };
 }
 

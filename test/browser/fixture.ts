@@ -4,7 +4,7 @@ import { defaults, type Settings } from '../../src/core/config.ts';
 import type { Transport } from '../../src/core/gm.ts';
 
 export { expect };
-const script = readFileSync('hexcourse.user.js', 'utf8');
+const script = readFileSync('sheeeeep.user.js', 'utf8');
 export const urls = {
   work: 'https://mooc.chaoxing.com/mooc2/work/dowork?workid=1',
   course: 'https://mooc.chaoxing.com/mycourse/stu?courseid=2',
@@ -62,9 +62,9 @@ export const test = base.extend<{ visit: (scenario: Scenario) => Promise<void> }
       } = scenario;
       const { apiKey, ...options } = { ...defaults, apiKey: 'test-key', ...settings };
       const initial = scenario.initial ?? {
-        'hexcourse:settings:v1': JSON.stringify(options),
-        'hexcourse:credential:v1': JSON.stringify({ endpoint: options.endpoint, apiKey }),
-        'hexcourse:enabled': enabled,
+        'sheeeeep:settings:v1': JSON.stringify(options),
+        'sheeeeep:credential:v1': JSON.stringify({ endpoint: options.endpoint, apiKey }),
+        'sheeeeep:enabled': enabled,
       };
       // Intercept every browser request. These are synthetic pages. The GM
       // transport below also has no path to a real model or course server.
@@ -127,7 +127,7 @@ export const test = base.extend<{ visit: (scenario: Scenario) => Promise<void> }
           if (!closed) {
             const attach = Element.prototype.attachShadow;
             Element.prototype.attachShadow = function (opts) {
-              return attach.call(this, this.id === 'hexcourse-root' ? { mode: 'open' } : opts);
+              return attach.call(this, this.id === 'sheeeeep-root' ? { mode: 'open' } : opts);
             };
           }
           if (noSheet)

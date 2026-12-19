@@ -1,6 +1,8 @@
-# hexcourse
+# sheeeeep
 
-面向学习通和智慧树的用户脚本。一个浮动面板可以查看章节进度、配置自己的模型、核对每道题的填写结果。安装只需要 [hexcourse.user.js](./hexcourse.user.js)，无需本地服务。
+面向学习通和智慧树的用户脚本。一个浮动面板可以查看章节进度、配置自己的模型、核对每道题的填写结果。安装只需要一个脚本文件，无需本地服务。
+
+**[下载最新版 sheeeeep.user.js](https://github.com/hexyans/sheeeeep/releases/latest/download/sheeeeep.user.js)** · [版本发布页](https://github.com/hexyans/sheeeeep/releases) · [更新日志](./CHANGELOG.md)
 
 **章节作业默认自动提交，门槛为 100% 已确认填入。** 填入率只表示页面控件已接受答案，无法反映答案是否正确。希望先自行核对时，请在进入章节前关闭「设置 → 学习通 · 章节 → 自动提交章节作业」。独立作业和考试由你最终提交。请遵守课程和平台的使用要求。
 
@@ -9,17 +11,17 @@
 ## 安装与首次配置
 
 1. 在浏览器中启用支持 `GM_getValue`、`GM_setValue`、`GM_xmlhttpRequest` 和 `unsafeWindow` 的用户脚本管理器。
-2. 在管理器中导入 [hexcourse.user.js](./hexcourse.user.js)，或将完整文件内容粘贴到新脚本并保存。刷新已打开的课程页面。
+2. 点击上方下载链接。如果浏览器没有弹出安装界面，在管理器中导入下载的 `sheeeeep.user.js`，或将[脚本源码](./sheeeeep.user.js)完整粘贴到新脚本并保存。刷新已打开的课程页面。
 3. 在「设置」里填写可信的 Chat Completions 兼容端点、模型名称和 API Key。端点可以是服务根地址、带版本的路径或完整的 `/chat/completions` 地址。仅本机允许 HTTP。
 4. 可选「测试连接」发送一条简短消息，可能消耗模型额度。检查自动提交、切题和图片开关后点「保存并应用」。脚本运行时，改动会重新检查当前页。
 
 没有 API Key 时仍可使用章节媒体功能。默认模型配置沿用旧版的 `https://api.deepseek.com` 和 `deepseek-v4-flash`，请按服务商实际提供的模型调整。图片题需要模型支持视觉输入。
 
-### 从 0.01 迁移
+### 从旧版迁移
 
-先停用 Huami Course Helper，保留旧脚本以便回退。改名后管理器可能把 hexcourse 作为独立脚本安装。
+先停用 Hex Course Helper、Huami Course Helper 或本地预览版 `hexcourse`，保留旧脚本以便回退。改名后管理器可能把 `sheeeeep` 作为独立脚本安装。
 
-- 如果原脚本存储仍然可用，助手会按旧字段名称读取配置和独立保存的密钥。旧版的提交门槛按填入率沿用，请复核。
+- 如果原脚本存储仍然可用，助手可读取 0.01 或本地预览版的设置和独立保存的密钥。旧版的提交门槛按填入率沿用，请复核。
 - 如果新脚本存储为空，打开曾运行过旧版的**同一站点**，点击设置底部的「导入旧版偏好」。只导入播放、切换和答题偏好到草稿，检查后再保存。模型地址、模型名称和密钥需自行填写。
 - 如果找不到旧偏好，可能是当前域名不同或旧版缓存已被清除。可在设置里手动调整。
 
@@ -72,10 +74,10 @@ npm run check
 
 ```sh
 version=$(node -p "require('./package.json').version")
-git tag -a "v$version" -m "hexcourse $version"
+git tag -a "v$version" -m "sheeeeep $version"
 ```
 
-回退时可从目标标签单独取出安装包，不需要重置工作区。例如 `git show v0.2.0:hexcourse.user.js > /tmp/hexcourse.user.js`。要取回改名前的原版，使用 `git show 'v0.01:Huami Course Helper.js' > /tmp/hexcourse-legacy.user.js`。切换前请停用另一版本。
+回退时可从目标标签单独取出安装包，不需要重置工作区。例如 `git show v0.2.0:sheeeeep.user.js > /tmp/sheeeeep.user.js`。要取回改名前的原版，使用 `git show 'v0.01:Huami Course Helper.js' > /tmp/sheeeeep-legacy.user.js`。切换前请停用另一版本。
 
 ## 许可
 

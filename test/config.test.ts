@@ -32,6 +32,26 @@ test('new installs keep auto-submit at full coverage and do not write until edit
   assert.equal(storage.data.size, 0);
 });
 
+test('keeps local preview preferences without restoring a cleared API key', () => {
+  const storage = memory();
+  storage.set('hexcourse:settings:v1', { ...defaults, rate: 2.5, autoSubmit: false });
+  storage.set('hexcourse:credential:v1', { endpoint: defaults.endpoint, apiKey: 'preview-key' });
+  storage.set('hexcourse:enabled', false);
+  storage.set('hexcourse:panel', { x: 33, y: 48, minimized: true });
+  const state = loadConfig(storage);
+  assert.equal(state.enabled, false);
+  assert.equal(state.settings.autoSubmit, false);
+  assert.equal(state.settings.apiKey, 'preview-key');
+  assert.equal(state.settings.rate, 2.5);
+  assert.deepEqual(state.panel, { x: 33, y: 48, minimized: true });
+  assert.equal(storage.data.size, 4);
+  saveSettings(storage, defaults);
+  storage.data.delete('sheeeeep:credential:v1');
+  saveEnabled(storage, true);
+  assert.deepEqual(loadConfig(storage).settings, defaults);
+  assert.equal(loadConfig(storage).enabled, true);
+});
+
 test('migrates both platforms by label, preserving prior values including 3s and 85%', () => {
   const storage = memory();
   storage.set('config', 'bad JSON');

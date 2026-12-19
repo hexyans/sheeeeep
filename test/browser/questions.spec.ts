@@ -297,12 +297,12 @@ test('leaving an assignment route removes the panel and aborts the old model req
   await visit({ html: choice('切换页面'), answers: ['hold', ['B']] });
   await expect.poll(() => calls(page)).toHaveLength(1);
   await page.evaluate(() => history.pushState({}, '', '/dashboard'));
-  await expect(page.locator('#hexcourse-root')).toHaveCount(0);
+  await expect(page.locator('#sheeeeep-root')).toHaveCount(0);
   await page.evaluate(() => window.harness.release(['A']));
   expect(await events(page)).toEqual([]);
   expect(await page.evaluate(() => window.harness.aborted)).toBe(1);
   await page.evaluate(() => history.back());
-  await expect(page.locator('#hexcourse-root')).toHaveCount(1);
+  await expect(page.locator('#sheeeeep-root')).toHaveCount(1);
   await expect.poll(() => events(page)).toEqual(['option-1']);
 });
 
