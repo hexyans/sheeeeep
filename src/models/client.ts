@@ -29,21 +29,31 @@ function reasoning(settings: Settings, url: string) {
   return { reasoning_effort: effort };
 }
 
+export class ProviderUnavailable extends UserError {}
+
 function httpError(status: number) {
   const hint =
     status === 401 || status === 403
       ? '请检查 API Key 和模型权限。'
-      : status === 429
-        ? '请求过于频繁或额度不足，请稍后重试。'
-        : status >= 500
-          ? '模型服务暂不可用。'
-          : '请检查端点、模型名称和请求参数。';
-  return new UserError(`模型请求失败（HTTP ${status}），${hint}`);
+      : status === 402
+        ? '模型额度不足，请检查账户。'
+        : status === 429
+          ? '请求过于频繁或额度不足，请稍后重试。'
+          : status >= 500
+            ? '模型服务暂不可用。'
+            : '请检查端点、模型名称和请求参数。';
+  const Failure = [401, 402, 403, 404, 429].includes(status) ? ProviderUnavailable : UserError;
+  return new Failure(`模型请求失败（HTTP ${status}），${hint}`);
 }
 
 export function createModel(request: Request) {
+  // One run may include several independent work frames. Stop requests for
+  // this settings snapshot across all of them until a new run is started.
+  const blocked = new WeakMap<Settings, ProviderUnavailable>();
   async function complete(input: Settings, signal: AbortSignal, problem?: Problem) {
     signal.throwIfAborted();
+    const failure = blocked.get(input);
+    if (problem && failure) throw failure;
     const settings = validateSettings(input);
     if (!settings.apiKey) throw new UserError('请先在设置中填写 API Key。');
     if (problem?.images.length && !settings.sendImages)
@@ -78,14 +88,25 @@ export function createModel(request: Request) {
       signal,
     );
     signal.throwIfAborted();
-    if (response.status < 200 || response.status >= 300) throw httpError(response.status);
+    if (response.status < 200 || response.status >= 300) {
+      const error = httpError(response.status);
+      if (problem && error instanceof ProviderUnavailable) blocked.set(input, error);
+      throw error;
+    }
     let raw: unknown;
     try {
       raw = JSON.parse(response.responseText || '')?.choices?.[0]?.message?.content;
     } catch {
       throw new UserError('端点没有返回有效的 JSON，请核对地址。');
     }
-    if (!raw || (typeof raw !== 'string' && !Array.isArray(raw))) {
+    const readable =
+      typeof raw === 'string'
+        ? raw.trim()
+        : Array.isArray(raw) &&
+          raw.some(
+            (part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim(),
+          );
+    if (!readable) {
       throw new UserError('模型未返回消息，请检查是否支持 Chat Completions。');
     }
     return raw;

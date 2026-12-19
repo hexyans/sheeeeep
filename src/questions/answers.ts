@@ -101,19 +101,15 @@ function matchChoice(value: string, options: string[], threshold: number): numbe
     .replace(/^(?:答案|选项|选择|answer|ans)\s*:?\s*/i, '')
     .replace(/[.。]$/, '')
     .trim();
-  // The prompt requests letters. Only parse a group of letters after
-  // checking for a literal such as 'DNA' or 'Blue'.
-  if (
-    /^[a-z]$/i.test(letters) ||
-    (!exact.length && /^[a-z](?:[\s、,，.\/|和及]*[a-z])+$/i.test(letters))
-  ) {
+  // Compact groups use uppercase so ordinary words such as "bad" cannot
+  // turn into three choices. Explicitly separated letters allow either case.
+  const group = /^[A-Z]{2,}$/.test(letters) || /^[a-z](?:[\s、,，.\/|和及]+[a-z])+$/i.test(letters);
+  if (/^[a-z]$/i.test(letters) || (!exact.length && group)) {
     const indices = [...letters.toUpperCase().replace(/[^A-Z]/g, '')].map(
       (letter) => letter.charCodeAt(0) - 65,
     );
     if (indices.every((i) => i < options.length)) return indices;
-    if (!exact.length && (letters.length === 1 || /^[A-Z]+$/.test(letters))) {
-      throw new UserError('答案字母超出选项范围。');
-    }
+    if (!exact.length) throw new UserError('答案字母超出选项范围。');
   }
   if (exact.length === 1) return exact;
   if (exact.length > 1) throw new UserError('多个选项文本相同，请核对。');

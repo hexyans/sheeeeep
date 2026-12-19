@@ -4,13 +4,23 @@ import { Icon } from './icons.tsx';
 
 interface ActivityProps extends Snapshot {
   pageTitle: string;
+  newLayout?: string;
   open: (tab: Tab) => void;
   clear: () => void;
   retry: () => void;
   enabled: boolean;
 }
 
-export function Activity({ logs, rows, pageTitle, open, clear, retry, enabled }: ActivityProps) {
+export function Activity({
+  logs,
+  rows,
+  pageTitle,
+  newLayout,
+  open,
+  clear,
+  retry,
+  enabled,
+}: ActivityProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const filled = rows.filter((row) => row.status === 'filled').length;
@@ -57,6 +67,11 @@ export function Activity({ logs, rows, pageTitle, open, clear, retry, enabled }:
         <button class="plain" onClick={clear} disabled={!logs.length}>
           清空日志
         </button>
+        {newLayout && (
+          <a class="link" href={newLayout}>
+            新版章节
+          </a>
+        )}
         <button class="secondary" onClick={retry} disabled={!enabled}>
           <Icon name="reload" />
           重新检查

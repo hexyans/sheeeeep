@@ -29,7 +29,20 @@ function watchList(layout: Layout, signal: AbortSignal) {
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['data-id', 'id', 'class', 'src', 'data-src', 'hidden', 'aria-hidden'],
+    attributeFilter: [
+      'data-id',
+      'id',
+      'class',
+      'src',
+      'data-src',
+      'hidden',
+      'aria-hidden',
+      'type',
+      'disabled',
+      'aria-disabled',
+      'readonly',
+      'contenteditable',
+    ],
   });
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   return () => {
@@ -67,6 +80,7 @@ export function watchQuestions(page: 'work' | 'exam' | 'zhs', task: Task) {
   const layout = zhs ? 'zhs' : 'work';
   watchPage(task, watchList(layout, task.signal), same, async (items, child) => {
     const { progress, settings, signal } = child;
+    if (page === 'work') progress.clearRows();
     if (!items.length) {
       progress.log('等待题目加载，进入答题页面后会自动识别。');
       return;

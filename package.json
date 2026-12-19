@@ -17,7 +17,8 @@
     "format:check": "prettier --check .",
     "test": "node --test test/*.test.ts",
     "test:browser": "playwright test",
-    "check": "npm run format:check && npm run typecheck && npm test && npm run check:dist && npm run test:browser"
+    "check": "npm run format:check && npm run typecheck && npm test && npm run check:dist && npm run test:browser",
+    "version": "npm run build"
   },
   "dependencies": {
     "@fredli74/typr": "0.3.10",

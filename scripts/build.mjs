@@ -38,6 +38,9 @@ const notices = await Promise.all(
     return `${id} ${version}\n${text.trim().replaceAll('\r\n', '\n')}`;
   }),
 );
+notices.unshift(
+  await readFile('LICENSE', 'utf8').then((text) => text.trim().replaceAll('\r\n', '\n')),
+);
 const result = await build({
   entryPoints: ['src/main.tsx'],
   bundle: true,
@@ -61,6 +64,16 @@ const output = result.outputFiles[0].text;
 const file = `${name}.user.js`;
 new Script(output, { filename: file });
 if (process.argv.includes('--check')) {
+  const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+  if (
+    [lock, lock.packages['']].some((record) => record.name !== name || record.version !== version)
+  )
+    throw new Error('package-lock.json 与 package.json 的名称或版本不同步');
+  const changelog = await readFile('CHANGELOG.md', 'utf8');
+  if (!changelog.split('\n').some((line) => line.startsWith(`## ${version} `)))
+    throw new Error(`请在 CHANGELOG.md 中记录 ${version} 版本`);
+  if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== `v${version}`)
+    throw new Error(`发布标签应为 v${version}`);
   if ((await readFile(file, 'utf8')) !== output)
     throw new Error(`${file} 与源码不一致，请执行 npm run build`);
 } else {

@@ -20,7 +20,7 @@ import { usePosition } from './position.ts';
 
 const tabs = { activity: '日志', answers: '答题', settings: '设置' };
 const names = Object.keys(tabs) as Tab[];
-const model = createModel(request);
+const connectionTest = createModel(request);
 
 function initialConfig() {
   try {
@@ -47,6 +47,12 @@ export function App({ page, url }: { page: Page; url: string }) {
   const active = useRef<AbortController | null>(null);
   const { ref, header } = usePosition(panel, remember);
   const minimized = panel.minimized;
+  const newLayout = useMemo(() => {
+    const next = new URL(url);
+    if (page !== 'chapter' || next.searchParams.get('mooc2') === '1') return;
+    next.searchParams.set('mooc2', '1');
+    return next.href;
+  }, [page, url]);
 
   function remember(next: PanelState) {
     setPanel(next);
@@ -91,7 +97,13 @@ export function App({ page, url }: { page: Page; url: string }) {
     active.current = controller;
     const current = () => !controller.signal.aborted && location.href === url;
     try {
-      runPage(page, { settings, signal: controller.signal, progress, model, current });
+      runPage(page, {
+        settings,
+        signal: controller.signal,
+        progress,
+        model: createModel(request),
+        current,
+      });
     } catch {
       progress.log('启动失败，请检查页面是否已加载。', 'error');
     }
@@ -161,6 +173,7 @@ export function App({ page, url }: { page: Page; url: string }) {
             {...snapshot}
             enabled={enabled}
             pageTitle={pages[page]}
+            newLayout={newLayout}
             open={open}
             clear={() => progress.clearLogs()}
             retry={() => {
@@ -186,7 +199,7 @@ export function App({ page, url }: { page: Page; url: string }) {
           <SettingsPanel
             settings={settings}
             apply={apply}
-            model={model}
+            model={connectionTest}
             enabled={enabled}
             visible={!minimized && tab === 'settings'}
           />

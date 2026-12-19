@@ -183,3 +183,25 @@ test('validates image signatures and permission before making requests', async (
     /404/,
   );
 });
+
+test('connection test requires a message containing visible text', async () => {
+  for (const empty of ['', '   ', [], [{ type: 'text', text: '  ' }], [null]]) {
+    await assert.rejects(
+      createModel(async () => reply(empty)).test(settings, signal),
+      /未返回消息/,
+    );
+  }
+  await createModel(async () => reply([{ type: 'text', text: 'OK' }])).test(settings, signal);
+});
+
+test('multiselect does not turn ordinary words or invalid letter groups into selections', () => {
+  const multi: Problem = { ...problem, kind: 'multiple', options: ['One', 'Two', 'Three', 'Four'] };
+  assert.throws(() => parseAnswer('["bad"]', multi, 100));
+  assert.throws(() => parseAnswer('["add"]', multi, 100));
+  assert.throws(() => parseAnswer('["A、Z"]', { ...multi, options: ['A、C', 'X', 'Y'] }, 40));
+  assert.deepEqual(parseAnswer('["b、a"]', multi, 100).indices, [0, 1]);
+  assert.deepEqual(
+    parseAnswer('["bad"]', { ...multi, options: ['bad', 'good'] }, 100).indices,
+    [0],
+  );
+});

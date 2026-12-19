@@ -227,3 +227,55 @@ test('losing the work iframe while waiting for answers never counts as completio
   await expect(page.getByRole('log')).toContainText('已停止自动跳转', { timeout: 3500 });
   expect(await events(page)).toEqual([]);
 });
+
+test('offers a correctly formed new layout link without navigating on load', async ({
+  page,
+  visit,
+}) => {
+  const url = urls.chapter.replace('mooc2=1', 'mooc2=0');
+  await visit({ url });
+  await expect(page.getByRole('link', { name: '新版章节' })).toHaveAttribute('href', urls.chapter);
+  expect(page.url()).toBe(url);
+});
+
+test('an unknown required task pauses advancement even after other tasks finish', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item, {
+      routes: {
+        '/cards':
+          '<div class="ans-job-finished"><iframe src="/api/work"></iframe></div><div class="ans-job"><iframe src="/modules/new-kind"></iframe></div>',
+        '/modules/new-kind': '<p>未完成的互动任务</p>',
+      },
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('未识别的章节任务', { timeout: 4000 });
+  expect(await events(page)).toEqual([]);
+  await page
+    .frameLocator('#iframe')
+    .locator('.ans-job')
+    .evaluate((el) => el.classList.add('ans-job-finished'));
+  await expect.poll(() => events(page), { timeout: 5000 }).toEqual(['next']);
+});
+
+test('a model rate limit applies to the rest of this chapter run and clears on retry', async ({
+  page,
+  visit,
+}) => {
+  const multiple = '<div class="ans-job"><iframe src="/api/work"></iframe></div>'.repeat(2);
+  await visit(
+    chapter(item, {
+      routes: { '/cards': multiple },
+      settings: { autoSubmit: false },
+      answers: [429, ['B'], ['C']],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await calls(page)).toHaveLength(1);
+  expect(await events(page)).toEqual([]);
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect.poll(() => events(page)).toEqual(['option-1', 'draft', 'option-2', 'draft']);
+  expect(await calls(page)).toHaveLength(3);
+});

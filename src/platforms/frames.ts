@@ -59,19 +59,24 @@ export function scanFrames(page: Page) {
   const jobs: Frame[] = [];
   let loading = false;
   let blocked = false;
+  let unknown = false;
   let finished = 0;
   const visit = (frame: HTMLIFrameElement) => {
-    if (frame.src.startsWith('javascript:')) return;
     const doc = content(frame);
     const kind = frameKind(frame.src || doc?.URL || '');
-    const marker = frame.parentElement?.querySelector('.ans-job-icon') || frame.closest('.ans-job');
+    const marker =
+      frame.parentElement?.querySelector(':scope > .ans-job-icon') || frame.closest('.ans-job');
     const relevant = kind && (kind === 'work' || marker);
-    if (kind && isFinished(frame)) {
+    if (isFinished(frame)) {
       finished++;
       return;
     }
+    if (frame.src.startsWith('javascript:')) {
+      if (marker) unknown = true;
+      return;
+    }
     if (!doc || !frame.contentWindow) {
-      if (relevant || frame === page.frame) blocked = true;
+      if (relevant || marker || frame === page.frame) blocked = true;
       return;
     }
     if (doc.readyState !== 'complete' || (doc.URL === 'about:blank' && !!frame.src)) {
@@ -82,14 +87,18 @@ export function scanFrames(page: Page) {
       jobs.push({ element: frame, kind, doc, page: frame.contentWindow, src: frame.src });
       return;
     }
+    const previous = jobs.length + finished;
     for (const nested of doc.querySelectorAll('iframe')) visit(nested);
+    // An unrecognized wrapper can contain a supported child. A required
+    // activity with no known child must never count as a completed chapter.
+    if (marker && previous === jobs.length + finished && !loading && !blocked) unknown = true;
   };
   if (page.frame) {
     if (frameKind(page.frame.src)) {
       for (const frame of document.querySelectorAll('iframe')) visit(frame);
     } else visit(page.frame);
   }
-  return { jobs, loading, blocked, finished };
+  return { jobs, loading, blocked, unknown, finished };
 }
 
 // A nested task can navigate independently of the main chapter iframe.

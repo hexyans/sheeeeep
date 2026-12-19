@@ -1,5 +1,6 @@
 import { delay, messageOf, UserError, waitFor } from '../core/async.ts';
 import { check, cancelled, type Task } from '../core/progress.ts';
+import { ProviderUnavailable } from '../models/client.ts';
 import type { Settings } from '../core/config.ts';
 import type { Answer, Problem } from './answers.ts';
 import { textReader, plainText } from './font.ts';
@@ -122,6 +123,10 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           suggestion ? 'review' : 'failed',
           suggestion ? `${suggestion}\n${message}` : message,
         );
+        if (error instanceof ProviderUnavailable) {
+          progress.log(message + '已停止本页后续查询。', 'error', 'settings');
+          break;
+        }
       }
     }
     check(task);

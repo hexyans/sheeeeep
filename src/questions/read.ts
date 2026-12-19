@@ -146,18 +146,31 @@ function titleSource(element: Element | null, layout: Layout): Node | null {
   return element;
 }
 
+function editableFields(root: HTMLElement) {
+  return [
+    ...root.querySelectorAll<HTMLElement>(
+      'input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="tel"], input[type="url"], input[type="email"], textarea, [contenteditable="true"]',
+    ),
+  ].filter((el) => !el.matches(':disabled, [readonly], [hidden], [aria-disabled="true"]'));
+}
+
 // Watch the question, not the user's answers. Selection classes and text
 // typed into editors must not trigger a fresh request.
 export function questionVersion(root: HTMLElement, layout: Layout) {
   const selectors = layouts[layout];
   const title = root.querySelector(selectors.title);
-  const source = title?.shadowRoot ?? title?.querySelector('div,p')?.shadowRoot ?? title;
+  const source = titleSource(title, layout);
   const options = root.querySelectorAll(selectors.option);
   const labels = [...options].map((el) => (el.querySelector(selectors.text) ?? el).textContent);
-  const pictures = [...(source?.querySelectorAll('img') ?? [])].map(
-    (img) => img.getAttribute('src') || img.dataset.src,
+  const pictures = [source, ...options].flatMap((node) =>
+    node && 'querySelectorAll' in node
+      ? [...(node as ParentNode).querySelectorAll('img')].map(
+          (img) => img.dataset.src || img.getAttribute('src'),
+        )
+      : [],
   );
-  return [source?.textContent, ...pictures, ...labels].join('\u0000');
+  const fields = options.length ? 0 : editableFields(root).length;
+  return [fields, source?.textContent, ...pictures, ...labels].join('\u0000');
 }
 
 export function readQuestion(
@@ -176,11 +189,7 @@ export function readQuestion(
     blanks: 0,
   };
   const options = [...root.querySelectorAll<HTMLElement>(selectors.option)];
-  const fields = [
-    ...root.querySelectorAll<HTMLElement>(
-      'input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="tel"], input[type="url"], input[type="email"], textarea, [contenteditable="true"]',
-    ),
-  ].filter((el) => !el.matches(':disabled, [readonly], [hidden], [aria-disabled="true"]'));
+  const fields = editableFields(root);
   const question = { root, options, fields, problem };
   try {
     const text = (node: Node | null) =>

@@ -142,9 +142,10 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
   let canAdvance = true;
   let lastChange = Date.now();
   let hasJobs = false;
+  let warnedUnknown = false;
   for (;;) {
     check(task);
-    const { jobs, loading, blocked, finished } = scanFrames(page);
+    const { jobs, loading, blocked, unknown, finished } = scanFrames(page);
     const next = jobs.find((job) => !processed.has(job.doc));
     if (next) {
       hasJobs = true;
@@ -169,12 +170,18 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
       continue;
     }
     const elapsed = Date.now() - lastChange;
-    if (loading || blocked || (!hasJobs && !finished)) {
+    if (unknown && !warnedUnknown) {
+      progress.log('存在未识别的章节任务，等待平台标记完成。', 'warning');
+      warnedUnknown = true;
+    }
+    if (loading || blocked || unknown || (!hasJobs && !finished)) {
       if (elapsed >= 15000) {
         progress.log(
           blocked
             ? '有无法访问的跨域任务，请手动检查。'
-            : '未找到已加载的章节任务，可在页面加载后重新检查。',
+            : unknown
+              ? '本章还有未识别的任务，请手动完成后重新检查。'
+              : '未找到已加载的章节任务，可在页面加载后重新检查。',
           'warning',
         );
         return;
@@ -197,7 +204,12 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
     await delay(settings.interval * 1000, signal);
     check(task);
     const latest = scanFrames(page);
-    if (latest.loading || latest.blocked || latest.jobs.some((job) => !processed.has(job.doc)))
+    if (
+      latest.loading ||
+      latest.blocked ||
+      latest.unknown ||
+      latest.jobs.some((job) => !processed.has(job.doc))
+    )
       continue;
     const control = document.querySelector<HTMLElement>('#prevNextFocusNext');
     const button =

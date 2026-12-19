@@ -289,3 +289,68 @@ test('long assignments without credentials can show all pending issues without f
   console.log('Full assignment reads for 150 items:', reads);
   expect(reads).toBeLessThan(25);
 });
+
+test('leaving an assignment route removes the panel and aborts the old model request', async ({
+  page,
+  visit,
+}) => {
+  await visit({ html: choice('切换页面'), answers: ['hold', ['B']] });
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await page.evaluate(() => history.pushState({}, '', '/dashboard'));
+  await expect(page.locator('#hexcourse-root')).toHaveCount(0);
+  await page.evaluate(() => window.harness.release(['A']));
+  expect(await events(page)).toEqual([]);
+  expect(await page.evaluate(() => window.harness.aborted)).toBe(1);
+  await page.evaluate(() => history.back());
+  await expect(page.locator('#hexcourse-root')).toHaveCount(1);
+  await expect.poll(() => events(page)).toEqual(['option-1']);
+});
+
+test('a missing font table isolates the affected row and preserves page markup', async ({
+  page,
+  visit,
+}) => {
+  const html =
+    choice('带特殊字体的题').replace('<h3>', '<h3 class="font-cxsecret">') + choice('正常题');
+  await visit({ html, answers: [['B']] });
+  await openTab(page, '答题');
+  await expect(page.locator('.failed')).toHaveCount(1);
+  await expect(page.locator('.answer').first()).toContainText('字体未能加载');
+  await expect(page.locator('.filled')).toHaveCount(1);
+  await expect(page.locator('h3.font-cxsecret')).toHaveText('带特殊字体的题');
+  expect(await events(page)).toEqual(['option-1']);
+  expect(await calls(page)).toHaveLength(1);
+});
+
+test('a rejected credential stops this batch instead of repeating the same paid request', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    html: choice('第一题') + choice('第二题') + choice('第三题'),
+    answers: [401, ['B'], ['C']],
+  });
+  await expect(page.getByRole('log')).toContainText('已停止本页后续查询', { timeout: 2700 });
+  await openTab(page, '答题');
+  await expect(page.locator('.stopped')).toHaveCount(2);
+  expect(await calls(page)).toHaveLength(1);
+  expect(await events(page)).toEqual([]);
+});
+
+test('late blank controls wake up a waiting assignment without re-querying edited text', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    html: '<div class="questionLi"><h3>【填空题】示例</h3></div>',
+    answers: [['答案']],
+  });
+  await expect(page.getByRole('log')).toContainText('已确认填入 0 / 1', { timeout: 8000 });
+  expect(await calls(page)).toHaveLength(0);
+  await page.locator('.questionLi').evaluate((el) => el.append(document.createElement('input')));
+  await expect(page.locator('.questionLi input')).toHaveValue('答案', { timeout: 2400 });
+  await page.locator('.questionLi input').fill('我的答案');
+  await page.waitForTimeout(1100);
+  expect(await calls(page)).toHaveLength(1);
+  await expect(page.locator('.questionLi input')).toHaveValue('我的答案');
+});
