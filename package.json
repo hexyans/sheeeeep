@@ -1,0 +1,32 @@
+{
+  "name": "hexcourse",
+  "version": "0.2.0",
+  "description": "学习通、智慧树课程助手，支持章节学习、答题和自定义模型",
+  "private": true,
+  "type": "module",
+  "author": "huami",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "node --test test/*.test.ts",
+    "check": "npm run format:check && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@fredli74/typr": "0.3.10",
+    "blueimp-md5": "2.19.0",
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/blueimp-md5": "2.18.2",
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2"
+  }
+}
