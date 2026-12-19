@@ -74,3 +74,24 @@ test('stops waiting immediately on abort and returns null for absent elements', 
     { name: 'AbortError' },
   );
 });
+
+test('a page callback that never resolves cannot hold a paused task open', async () => {
+  const { pageAction } = await import('../src/platforms/watch.ts');
+  const { Progress } = await import('../src/core/progress.ts');
+  const { defaults } = await import('../src/core/config.ts');
+  const { createModel } = await import('../src/models/client.ts');
+  const controller = new AbortController();
+  const page = { busy: () => new Promise(() => {}), failed: () => false } as unknown as Window;
+  const task = {
+    signal: controller.signal,
+    progress: new Progress(() => {}),
+    settings: defaults,
+    model: createModel(async () => ({ status: 500 })),
+    current: () => true,
+  };
+  assert.equal(await pageAction(page, 'missing', task), false);
+  assert.equal(await pageAction(page, 'failed', task), false);
+  const result = pageAction(page, 'busy', task);
+  controller.abort();
+  await assert.rejects(result, { name: 'AbortError' });
+});

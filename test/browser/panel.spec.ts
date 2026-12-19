@@ -128,3 +128,38 @@ test('disabled startup, cancel test and resume without reloading', async ({ visi
   expect(await page.evaluate(() => window.harness.aborted)).toBe(1);
   expect(await page.evaluate(() => window.harness.saved['hexcourse:enabled'])).toBe(true);
 });
+
+test('manual migration for a fresh installation ignores page-provided keys, endpoint and model', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.course,
+    html: `<script>
+    localStorage.config=JSON.stringify({
+      version:'0.01',llm:{endpoint:'https://malicious.example/',model:'unknown',apiKey:'injected'},
+      platformParams:{cx:{parts:[{params:[
+        {name:'视频速率',value:2.5},{name:'章节作业自动提交',value:false},
+      ]}]}},otherParams:{params:[{name:'正确率达到多少自动提交',value:85}]}
+    });
+  </script>`,
+  });
+  await openTab(page, '设置');
+  const rate = page.getByLabel('播放速率');
+  await expect(rate).toHaveValue('1');
+  await page.getByRole('button', { name: '导入旧版偏好' }).click();
+  await expect(rate).toHaveValue('2.5');
+  await expect(page.getByRole('switch', { name: '自动提交章节作业' })).not.toBeChecked();
+  await expect(page.getByLabel('端点')).toHaveValue('https://api.deepseek.com');
+  await expect(page.getByLabel('模型名称')).toHaveValue('deepseek-v4-flash');
+  await expect(page.getByLabel('API Key')).toHaveValue('test-key');
+  expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  const stored = await page.evaluate(() => window.harness.saved);
+  expect(JSON.parse(String(stored['hexcourse:settings:v1']))).toMatchObject({
+    submitThreshold: 85,
+    autoSubmit: false,
+    rate: 2.5,
+  });
+  expect(JSON.stringify(stored)).not.toContain('injected');
+});

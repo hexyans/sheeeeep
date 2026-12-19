@@ -3,8 +3,14 @@ import { check, type Task } from '../core/progress.ts';
 type Kind = 'work' | 'audio' | 'video' | 'document' | 'book';
 
 export function frameKind(src: string): Kind | null {
-  if (!src || src.startsWith('javascript:')) return null;
-  const path = src.split(/[?#]/, 1)[0]!.toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(src, 'https://course.invalid');
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+  const path = url.pathname.toLowerCase();
   if (path.includes('/api/work')) return 'work';
   if (path.includes('/video')) return 'video';
   if (path.includes('/audio')) return 'audio';

@@ -190,3 +190,40 @@ test('documents and books run sequentially and each finishes once', async ({ pag
   await expect(page.getByRole('log')).toContainText('自动下一章已关闭', { timeout: 9000 });
   expect(await events(page)).toEqual(['scroll', 'scroll', 'book-24']);
 });
+
+test('changing playback speed back to 1x applies to a player that already ran at 2x', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.chapter,
+    html: '<iframe id="iframe" src="/cards"></iframe>',
+    settings: { rate: 2 },
+    routes: {
+      '/cards': '<div class="ans-job"><iframe src="/modules/video/index.html"></iframe></div>',
+      '/modules/video/index.html': `<video id="player" preload="none" src="/fixture"></video>
+       <script>Object.defineProperty(player,'paused',{get:()=>false});</script>`,
+    },
+  });
+  const player = page.frameLocator('#iframe').frameLocator('iframe').locator('#player');
+  await expect(player).toHaveJSProperty('playbackRate', 2);
+  await openTab(page, '设置');
+  await page.getByLabel('播放速率').selectOption('1');
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await expect(player).toHaveJSProperty('playbackRate', 1, { timeout: 2500 });
+});
+
+test('losing the work iframe while waiting for answers never counts as completion', async ({
+  page,
+  visit,
+}) => {
+  await visit(chapter(item, { answers: ['hold'] }));
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await page
+    .frameLocator('#iframe')
+    .locator('iframe')
+    .evaluate((frame) => frame.remove());
+  await expect.poll(() => page.evaluate(() => window.harness.aborted)).toBe(1);
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转', { timeout: 3500 });
+  expect(await events(page)).toEqual([]);
+});

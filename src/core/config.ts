@@ -213,3 +213,35 @@ export function savePanel(storage: StorageAdapter, panel: PanelState) {
 export function saveEnabled(storage: StorageAdapter, enabled: boolean) {
   storage.set(keys.enabled, enabled);
 }
+
+// A renamed userscript may receive a fresh storage area. The site controls
+// localStorage, so this explicit import can only populate non-provider fields
+// in an unsaved draft. It never selects the destination of a model request.
+export function legacyPreferences(text: string | null): Partial<Settings> {
+  const source = parse(text);
+  const fields = legacySettings(source);
+  const picked: Partial<Settings> = {};
+  for (const key of [
+    'autoSubmit',
+    'nextChapter',
+    'questionsOnly',
+    'nextExam',
+    'nextZhs',
+  ] as const) {
+    const value = fields[key];
+    if (typeof value === 'boolean') picked[key] = value;
+  }
+  for (const key of ['interval', 'submitThreshold', 'similarity'] as const) {
+    const value = fields[key];
+    if (typeof value === 'number' && Number.isFinite(value))
+      picked[key] = int(value, defaults[key], key === 'interval' ? 1 : 0);
+  }
+  if (typeof fields.rate === 'number' && rates.includes(fields.rate)) picked.rate = fields.rate;
+  if (
+    !Object.keys(picked).length ||
+    !Array.isArray(record(record(source.platformParams).cx).parts)
+  ) {
+    throw new UserError('当前站点未找到旧版偏好。');
+  }
+  return picked;
+}

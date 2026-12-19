@@ -50,7 +50,7 @@ export async function playMedia(
     if (owned && !media.paused) media.pause();
   };
   const applyRate = () => {
-    if (media.playbackRate === requestedRate || requestedRate === 1) return;
+    if (media.playbackRate === requestedRate || (requestedRate === 1 && rateChanges > 0)) return;
     if (++rateChanges <= 2) {
       try {
         media.playbackRate = requestedRate;

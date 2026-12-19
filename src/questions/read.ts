@@ -12,7 +12,7 @@ const layouts = {
   work: { root: '.questionLi', title: 'h3', option: '.answerBg', text: '.answer_p' },
   zhs: {
     root: '.examPaper_subject',
-    title: '.subject_describe div,.smallStem_describe p,.subject_describe,.smallStem_describe',
+    title: '.subject_describe,.smallStem_describe',
     option: '.label',
     text: '.node_detail',
   },
@@ -24,6 +24,7 @@ export interface Question {
   fields: HTMLElement[];
   problem: Problem;
   issue?: string;
+  pending?: boolean;
 }
 
 export function roots(doc: Document, layout: Layout) {
@@ -132,7 +133,9 @@ function titleSource(element: Element | null, layout: Layout): Node | null {
   // Some versions expose their own Vue instance. Never patch framework
   // internals or the page's timers to obtain it.
   type Instance = { _data?: { shadowDom?: Node | string } };
-  const view = element as Element & { __vue__?: Instance; __Ivue__?: Instance };
+  const inner = element.querySelector('div, p');
+  if (inner?.shadowRoot) return inner.shadowRoot;
+  const view = (inner ?? element) as Element & { __vue__?: Instance; __Ivue__?: Instance };
   const source = (view.__vue__ ?? view.__Ivue__)?._data?.shadowDom;
   if (typeof source === 'string' && source.trim()) {
     const template = element.ownerDocument.createElement('template');
@@ -140,8 +143,21 @@ function titleSource(element: Element | null, layout: Layout): Node | null {
     return template.content;
   }
   if (source && typeof source === 'object' && source.nodeType) return source;
-  // A container without its own text may have a child with an open shadow.
-  return element.querySelector('div, p')?.shadowRoot ?? element;
+  return element;
+}
+
+// Watch the question, not the user's answers. Selection classes and text
+// typed into editors must not trigger a fresh request.
+export function questionVersion(root: HTMLElement, layout: Layout) {
+  const selectors = layouts[layout];
+  const title = root.querySelector(selectors.title);
+  const source = title?.shadowRoot ?? title?.querySelector('div,p')?.shadowRoot ?? title;
+  const options = root.querySelectorAll(selectors.option);
+  const labels = [...options].map((el) => (el.querySelector(selectors.text) ?? el).textContent);
+  const pictures = [...(source?.querySelectorAll('img') ?? [])].map(
+    (img) => img.getAttribute('src') || img.dataset.src,
+  );
+  return [source?.textContent, ...pictures, ...labels].join('\u0000');
 }
 
 export function readQuestion(
@@ -198,7 +214,7 @@ export function readQuestion(
     )
       issue = '选项未加载完整。';
     else if (problem.kind === 'blank' && !fields.length) issue = '没有找到可填写的输入框。';
-    return { ...question, issue };
+    return { ...question, issue, pending: !!issue };
   } catch (error) {
     return { ...question, issue: messageOf(error, '题目内容无法读取，请手动核对。') };
   }

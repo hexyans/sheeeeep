@@ -14,6 +14,9 @@ test('classifies supported course frames by path rather than query keywords', ()
     ['/page?return=/api/work', null],
     ['javascript:location="/api/work"', null],
     ['/unknown', null],
+    ['https://video.example/cards', null],
+    ['data:text/html,/api/work', null],
+    ['HTTP://[malformed/', null],
   ] as const) {
     assert.equal(frameKind(src), expected);
   }

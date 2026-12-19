@@ -153,9 +153,14 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
         if (!success) canAdvance = false;
       } catch (error) {
         check(task);
-        if (!cancelled(error)) {
+        if (!isFinished(next.element)) {
           canAdvance = false;
-          progress.log(messageOf(error, '任务未完成，请手动检查。'), 'error');
+          progress.log(
+            cancelled(error)
+              ? '任务页面已更换，无法确认完成状态。'
+              : messageOf(error, '任务未完成，请手动检查。'),
+            'error',
+          );
         }
         progress.stopPending();
       }

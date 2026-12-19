@@ -170,7 +170,7 @@ header {
 }
 h2 {
   font-size: 18px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.65px;
 }
@@ -534,4 +534,8 @@ input[role='switch']:checked::before {
       background-color 120ms ease,
       color 120ms ease;
   }
+}
+
+.import {
+  margin-top: 10px;
 }

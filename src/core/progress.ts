@@ -56,9 +56,13 @@ export class Progress {
     this.update({ rows: [] });
   }
 
-  append(titles: string[]) {
+  append(titles: string[], unavailable = '') {
     const start = this.state.rows.length;
-    const rows = titles.map((title): Row => ({ title, status: 'waiting', result: '' }));
+    const rows = titles.map((title): Row => ({
+      title,
+      status: unavailable ? 'failed' : 'waiting',
+      result: unavailable,
+    }));
     this.update({ rows: [...this.state.rows, ...rows] });
     return start;
   }
@@ -71,6 +75,7 @@ export class Progress {
   }
 
   stopPending() {
+    if (!this.state.rows.some((row) => row.status === 'waiting' || row.status === 'asking')) return;
     this.update({
       rows: this.state.rows.map((row) =>
         row.status === 'asking' || row.status === 'waiting' ? { ...row, status: 'stopped' } : row,

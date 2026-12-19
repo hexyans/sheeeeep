@@ -195,3 +195,97 @@ test('no model key does not make any request or change answers', async ({ page, 
   expect(await calls(page)).toEqual([]);
   expect(await events(page)).toEqual([]);
 });
+
+test('rechecks a question when its options appear after the heading', async ({ page, visit }) => {
+  const complete = choice('异步加载');
+  await visit({ html: '<div class="questionLi"><h3>异步加载</h3></div>', answers: [['B']] });
+  await page.waitForTimeout(1100);
+  await page.evaluate((html) => {
+    const root = document.querySelector('.questionLi')!;
+    root.insertAdjacentHTML(
+      'beforeend',
+      html.slice(html.indexOf('<button'), html.lastIndexOf('</div>')),
+    );
+  }, complete);
+  await expect.poll(() => events(page), { timeout: 3000 }).toEqual(['option-1']);
+  await openTab(page, '答题');
+  await expect(page.locator('.result')).toHaveCount(1);
+});
+
+test('hidden last-step links do not block the normal exam page action', async ({ page, visit }) => {
+  await visit({
+    url: urls.exam,
+    html:
+      choice('过程题') +
+      `
+    <div class="nextDiv" hidden><a onclick="harness.events.push('preview')">下一步</a></div>
+    <script>window.getTheNextQuestion=n=>harness.events.push('step-'+n)</script>`,
+  });
+  await expect.poll(() => events(page), { timeout: 3000 }).toEqual(['option-0', 'step-1']);
+});
+
+test('does not issue a model request until the title and options are usable', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.zhs, html: choice('', 'zhs'), settings: { nextZhs: false } });
+  await page.waitForTimeout(1000);
+  expect(await calls(page)).toEqual([]);
+  await page.evaluate(() => {
+    document.querySelector('.subject_describe div')!.textContent = '刚刚加载';
+  });
+  await expect.poll(() => events(page)).toEqual(['option-0']);
+  await openTab(page, '答题');
+  await expect(page.locator('.result')).toHaveCount(1);
+});
+
+test('does not advance when only an exam submission control is visible', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.exam,
+    html:
+      choice('最后一题') +
+      `
+    <div class="nextDiv"><a onclick="harness.events.push('submit')">交卷</a></div>
+    <script>window.getTheNextQuestion=n=>harness.events.push('step-'+n)</script>`,
+  });
+  await expect(page.getByRole('log')).toContainText('未找到可用的下一题');
+  expect(await events(page)).toEqual(['option-0']);
+});
+
+test('retrying a page only spends another model request on unfinished questions', async ({
+  page,
+  visit,
+}) => {
+  await visit({ html: choice('第一题') + choice('第二题'), answers: [['A'], 503, ['B']] });
+  await expect(page.getByRole('log')).toContainText('已确认填入 1 / 2');
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect(page.getByRole('log')).toContainText('已确认填入 2 / 2');
+  expect(await calls(page)).toHaveLength(3);
+  expect(await events(page)).toEqual(['option-0', 'option-1']);
+});
+
+test('long assignments without credentials can show all pending issues without full-page rescans', async ({
+  page,
+  visit,
+}) => {
+  const html =
+    `<script>
+    window.reads = 0;
+    const original = document.querySelectorAll;
+    document.querySelectorAll = function(selector) {
+      if (selector === '.questionLi') window.reads++;
+      return original.call(this,selector);
+    };
+  </script>` + Array.from({ length: 150 }, (_, i) => choice('例题 ' + i)).join('');
+  await visit({ html, settings: { apiKey: '' } });
+  await expect(page.getByRole('log')).toContainText('已确认填入 0 / 150');
+  await openTab(page, '答题');
+  await expect(page.locator('.result')).toHaveCount(150);
+  expect(await calls(page)).toEqual([]);
+  const reads = await page.evaluate(() => Reflect.get(window, 'reads'));
+  console.log('Full assignment reads for 150 items:', reads);
+  expect(reads).toBeLessThan(25);
+});

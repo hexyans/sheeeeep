@@ -63,9 +63,22 @@ export async function pageAction(page: Window, name: string, task: Task, ...args
       task.progress.log(`页面未提供 ${name}()，请手动操作。`, 'warning');
       return false;
     }
-    const result = await fn.apply(page, args);
-    check(task);
-    if (result !== false) return true;
+    // A page method may return a promise that never resolves. Stop waiting
+    // on navigation or pause without claiming the remote action succeeded.
+    const timer = new AbortController();
+    const cancel = () => timer.abort();
+    task.signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const result = await Promise.race([
+        fn.apply(page, args),
+        delay(15000, timer.signal).then(() => false),
+      ]);
+      check(task);
+      if (result !== false) return true;
+    } finally {
+      task.signal.removeEventListener('abort', cancel);
+      timer.abort();
+    }
   } catch (error) {
     check(task);
     if (cancelled(error)) throw error;

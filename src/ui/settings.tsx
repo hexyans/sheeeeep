@@ -1,5 +1,5 @@
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
-import { defaults, efforts, rates, type Settings } from '../core/config.ts';
+import { defaults, efforts, rates, legacyPreferences, type Settings } from '../core/config.ts';
 import { messageOf } from '../core/async.ts';
 import type { Model } from '../models/client.ts';
 import { Icon } from './icons.tsx';
@@ -9,13 +9,14 @@ interface Props {
   apply: (value: Settings) => Settings;
   model: Model;
   visible: boolean;
+  enabled: boolean;
 }
 
 type BooleanField = {
   [K in keyof Settings]: Settings[K] extends boolean ? K : never;
 }[keyof Settings];
 
-export function SettingsPanel({ settings, apply, model, visible }: Props) {
+export function SettingsPanel({ settings, apply, model, visible, enabled }: Props) {
   const [draft, setDraft] = useState(settings);
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -36,6 +37,9 @@ export function SettingsPanel({ settings, apply, model, visible }: Props) {
     }
     return () => controller.current?.abort();
   }, [visible]);
+  useLayoutEffect(() => {
+    if (!enabled) cancel();
+  }, [enabled]);
 
   function edit(changes: Partial<Settings>) {
     cancel();
@@ -57,6 +61,16 @@ export function SettingsPanel({ settings, apply, model, visible }: Props) {
         setNotice({ text: messageOf(error, '测试失败，请检查模型配置。'), error: true });
     } finally {
       if (!active.signal.aborted) setTesting(false);
+    }
+  }
+
+  function importPreferences() {
+    try {
+      const legacy = legacyPreferences(localStorage.getItem('config'));
+      edit(legacy);
+      setNotice({ text: '已导入草稿，请核对自动提交和切换选项。' });
+    } catch (error) {
+      setNotice({ text: messageOf(error, '无法读取此站点的旧设置。'), error: true });
     }
   }
 
@@ -229,6 +243,15 @@ export function SettingsPanel({ settings, apply, model, visible }: Props) {
           {numberInput('interval', '答题与切换间隔（秒）', 1)}
           {numberInput('similarity', '选项匹配相似度（%）')}
           <p class="hint">100% 要求选项文字完全匹配。模型直接返回选项字母时按字母定位。</p>
+        </section>
+        <section>
+          <h3>从旧版迁移</h3>
+          <p class="hint">
+            读取本站 0.01 版的播放、切换与答题偏好。保留当前模型配置和密钥，保存后生效。
+          </p>
+          <button type="button" class="secondary import" onClick={importPreferences}>
+            导入旧版偏好
+          </button>
         </section>
         <div class="settings-actions">
           <button type="button" class="plain" onClick={() => edit({ ...defaults })}>

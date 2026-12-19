@@ -1,8 +1,28 @@
-import { delay, messageOf, UserError } from '../core/async.ts';
+import { delay, messageOf, UserError, waitFor } from '../core/async.ts';
 import { check, cancelled, type Task } from '../core/progress.ts';
+import type { Settings } from '../core/config.ts';
+import type { Answer, Problem } from './answers.ts';
 import { textReader, plainText } from './font.ts';
 import { fillQuestion } from './fill.ts';
 import { readQuestion, roots, type Layout } from './read.ts';
+
+// Cache only verified suggestions. Both the settings snapshot and live
+// element are weak keys, so navigation or configuration changes discard them.
+type Saved = { problem: Problem; answer: Answer };
+const history = new WeakMap<Settings, WeakMap<HTMLElement, Saved>>();
+
+function sameProblem(a: Problem, b: Problem) {
+  return (
+    a.stem === b.stem &&
+    a.kind === b.kind &&
+    a.blanks === b.blanks &&
+    a.origin === b.origin &&
+    a.options.length === b.options.length &&
+    a.options.every((v, i) => v === b.options[i]) &&
+    a.images.length === b.images.length &&
+    a.images.every((v, i) => v === b.images[i])
+  );
+}
 
 export interface Coverage {
   total: number;
@@ -23,44 +43,75 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
   const reader = layout !== 'zhs' && settings.apiKey ? await textReader(doc, signal) : plainText;
   check(task);
   const questions = elements.map((root) => readQuestion(root, layout, reader));
-  const start = progress.append(questions.map((q) => q.problem.stem || '无法读取题干'));
+  // Avoid counting skeleton rows as failed questions while a page is still
+  // rendering. Re-read only incomplete rows, with a bounded wait.
+  if (questions.some((question) => question.pending)) {
+    await waitFor(
+      () => {
+        check(task);
+        questions.forEach((question, index) => {
+          if (question.pending) questions[index] = readQuestion(question.root, layout, reader);
+        });
+        return questions.every((question) => !question.pending);
+      },
+      signal,
+      4000,
+      300,
+    );
+    check(task);
+  }
+  const start = progress.append(
+    questions.map((q) => q.problem.stem || '无法读取题干'),
+    settings.apiKey ? '' : '尚未配置 API Key。',
+  );
   const verified = new Map<number, () => boolean>();
+  const saved = history.get(settings) ?? new WeakMap<HTMLElement, Saved>();
+  history.set(settings, saved);
+  let requested = false;
   progress.log(`识别到 ${questions.length} 道题。`, 'info', 'answers');
   if (!settings.apiKey)
     progress.log('请在设置中填写 API Key，保存后可开始答题。', 'warning', 'settings');
   try {
     for (const [index, question] of questions.entries()) {
+      if (!settings.apiKey) break;
       check(task);
       const id = start + index;
       const { root, problem, issue } = question;
       let suggestion = '';
       try {
         if (issue) throw new UserError(issue);
-        if (!settings.apiKey) throw new UserError('尚未配置 API Key。');
         const ensureCurrent = () => {
           check(task);
           if (!root.isConnected || root.ownerDocument !== doc)
             throw new UserError('页面已切换，已停止填写。');
         };
+        const sameQuestion = () => {
+          const latest = readQuestion(root, layout, reader);
+          return !latest.issue && sameProblem(latest.problem, problem);
+        };
         const ensureSameQuestion = () => {
           ensureCurrent();
-          const latest = readQuestion(root, layout, reader);
-          if (latest.issue || JSON.stringify(latest.problem) !== JSON.stringify(problem)) {
+          if (!sameQuestion()) {
             throw new UserError('题目内容已变化，已跳过。');
           }
         };
-        if (index > 0) await delay(settings.interval * 1000, signal);
-        ensureSameQuestion();
-        progress.mark(id, 'asking');
-        const answer = await model.answer(problem, settings, signal);
+        const previous = saved.get(root);
+        let answer: Answer;
+        if (previous && sameProblem(previous.problem, problem)) {
+          answer = previous.answer;
+        } else {
+          if (requested) await delay(settings.interval * 1000, signal);
+          ensureSameQuestion();
+          progress.mark(id, 'asking');
+          requested = true;
+          answer = await model.answer(problem, settings, signal);
+        }
         ensureSameQuestion();
         suggestion = answer.values.join('、');
         const confirmed = await fillQuestion(question, answer, page, signal, ensureCurrent);
         ensureCurrent();
-        verified.set(id, () => {
-          ensureSameQuestion();
-          return confirmed();
-        });
+        saved.set(root, { problem, answer });
+        verified.set(id, () => sameQuestion() && confirmed());
         progress.mark(id, 'filled', suggestion);
       } catch (error) {
         check(task);

@@ -187,6 +187,7 @@ export function App({ page, url }: { page: Page; url: string }) {
             settings={settings}
             apply={apply}
             model={model}
+            enabled={enabled}
             visible={!minimized && tab === 'settings'}
           />
         </section>
