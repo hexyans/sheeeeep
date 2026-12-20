@@ -1,4 +1,4 @@
-# sheeeeep 0.3.1 本地验收
+# sheeeeep 0.3.2 本地验收
 
 验收对象是项目根目录的 [sheeeeep.user.js](../sheeeeep.user.js)。浏览器测试直接加载该安装文件，使用 Playwright 临时浏览器环境，拦截页面请求并模拟脚本管理器、模型和课程接口。测试不登录真实账号，不消耗模型额度，也不提交真实作业。
 
@@ -24,7 +24,7 @@ npm ci --ignore-scripts
 npx playwright install --only-shell chromium firefox
 npm run check
 npm run test:browser -- --browser=firefox
-GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.3.1 npm run check:dist
+GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.3.2 npm run check:dist
 ```
 
 `npm run check` 包含格式检查、类型检查、26 个单元测试、构建一致性检查和 Chromium 的 78 个离屏用例。Firefox 运行同一批 78 个用例。单独查看大题量测量和生成模拟界面预览可运行以下命令。

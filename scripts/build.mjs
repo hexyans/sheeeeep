@@ -6,7 +6,7 @@ import { matches } from '../src/core/routes.ts';
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const { name, version, description, author, license, homepage } = pkg;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('发布版本必须是 x.y.z');
-const icon = 'data:image/svg+xml;base64,' + (await readFile('src/ui/brand.svg')).toString('base64');
+const icon = 'data:image/svg+xml;base64,' + (await readFile('site/sheep.svg')).toString('base64');
 const tags = {
   name,
   namespace: homepage,
