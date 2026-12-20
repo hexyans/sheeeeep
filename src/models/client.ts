@@ -1,5 +1,5 @@
 import { UserError } from '../core/async.ts';
-import { completionsUrl, validateSettings, type Settings } from '../core/config.ts';
+import { completionsUrl, SettingsError, validateSettings, type Settings } from '../core/config.ts';
 import type { Request } from '../core/gm.ts';
 import { label, parseAnswer, typeNames, type Problem } from '../questions/answers.ts';
 import { prepareImages } from './images.ts';
@@ -55,7 +55,7 @@ export function createModel(request: Request) {
     const failure = blocked.get(input);
     if (problem && failure) throw failure;
     const settings = validateSettings(input);
-    if (!settings.apiKey) throw new UserError('请先在设置中填写 API Key。');
+    if (!settings.apiKey) throw new SettingsError('apiKey', '请先在设置中填写 API Key。');
     if (problem?.images.length && !settings.sendImages)
       throw new UserError('已关闭发送图片，请手动处理图片题。');
     const url = completionsUrl(settings.endpoint);

@@ -1,6 +1,6 @@
 {
   "name": "sheeeeep",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "学习通、智慧树课程助手，支持章节学习、答题和自定义模型",
   "private": true,
   "type": "module",

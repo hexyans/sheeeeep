@@ -191,3 +191,53 @@ test('manual migration for a fresh installation ignores page-provided keys, endp
   });
   expect(JSON.stringify(stored)).not.toContain('injected');
 });
+
+test('first setup focuses the missing key and keeps the connection test separate from saving', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course, settings: { apiKey: '' } });
+  await page.getByRole('button', { name: '配置模型' }).click();
+  const key = page.getByLabel('API Key');
+  await expect(key).toBeFocused();
+  const testButton = page.getByRole('button', { name: '测试连接' });
+  await testButton.click();
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status')).toContainText('API Key');
+  expect(await calls(page)).toHaveLength(0);
+  await key.fill('demo');
+  await page.getByRole('button', { name: '显示密钥' }).click();
+  await testButton.click();
+  await expect(key).toHaveAttribute('type', 'password');
+  await expect(key).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status')).toContainText('保存并应用');
+  expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await expect(page.getByRole('status')).toContainText('设置已保存');
+  expect(await calls(page)).toHaveLength(1);
+});
+
+test('invalid provider settings lead to the field even when saved from a different section', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  await openTab(page, '设置');
+  const endpoint = page.getByLabel('端点');
+  await endpoint.fill('http://example.org');
+  await page.getByRole('button', { name: '章节', exact: true }).click();
+  const save = page.getByRole('button', { name: '保存并应用' });
+  await save.click();
+  await expect(endpoint).toBeFocused();
+  await expect(endpoint).toBeInViewport();
+  await expect(page.getByRole('status')).toContainText('HTTPS');
+  await endpoint.fill('https://example.org');
+  await page.getByLabel('模型名称').fill('  ');
+  await save.click();
+  await expect(page.getByLabel('模型名称')).toBeFocused();
+  await page.getByLabel('模型名称').fill('demo');
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('未配置 API Key');
+  expect(await calls(page)).toHaveLength(0);
+});

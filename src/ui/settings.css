@@ -81,6 +81,7 @@
   outline-offset: 0;
   outline-width: 1px;
 }
+.field input[aria-invalid='true'],
 .field input:user-invalid,
 .preferences input[type='number']:user-invalid {
   border-color: var(--red);

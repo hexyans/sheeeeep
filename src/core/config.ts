@@ -157,19 +157,27 @@ function readSettings(source: RecordValue): Settings {
   };
 }
 
+export class SettingsError extends UserError {
+  field: keyof Settings;
+  constructor(field: keyof Settings, message: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
 export function completionsUrl(endpoint: string) {
   let url: URL;
   try {
     url = new URL(endpoint.trim());
   } catch {
-    throw new UserError('请输入完整的模型端点地址。');
+    throw new SettingsError('endpoint', '请输入完整的模型端点地址。');
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
-    throw new UserError('模型端点须使用 HTTPS，仅本机可用 HTTP。');
+    throw new SettingsError('endpoint', '模型端点须使用 HTTPS，仅本机可用 HTTP。');
   }
   if (url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
-    throw new UserError('端点不能包含账号、密码、查询参数或片段。');
+    throw new SettingsError('endpoint', '端点不能包含账号、密码、查询参数或片段。');
   }
   const path = url.pathname.replace(/\/+$/, '');
   url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
@@ -179,10 +187,10 @@ export function completionsUrl(endpoint: string) {
 export function validateSettings(input: Settings): Settings {
   const settings = { ...readSettings(input), apiKey: input.apiKey.trim() };
   completionsUrl(settings.endpoint);
-  if (!settings.model) throw new UserError('请填写模型名称。');
-  if (/\s/.test(settings.apiKey)) throw new UserError('API Key 不能包含空白字符。');
+  if (!settings.model) throw new SettingsError('model', '请填写模型名称。');
+  if (/\s/.test(settings.apiKey)) throw new SettingsError('apiKey', 'API Key 不能包含空白字符。');
   if (settings.reasoningEffort === 'custom' && !settings.reasoningEffortCustom) {
-    throw new UserError('请填写自定义思考强度。');
+    throw new SettingsError('reasoningEffortCustom', '请填写自定义思考强度。');
   }
   return settings;
 }

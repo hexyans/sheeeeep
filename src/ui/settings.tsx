@@ -1,5 +1,12 @@
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
-import { defaults, efforts, rates, legacyPreferences, type Settings } from '../core/config.ts';
+import {
+  defaults,
+  efforts,
+  rates,
+  legacyPreferences,
+  SettingsError,
+  type Settings,
+} from '../core/config.ts';
 import { messageOf } from '../core/async.ts';
 import type { Model } from '../models/client.ts';
 import { Icon } from './icons.tsx';
@@ -36,7 +43,7 @@ export function SettingsPanel({
   const scroller = useRef<HTMLDivElement>(null);
   const offset = useRef(0);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; field?: keyof Settings }>();
   const controller = useRef<AbortController | null>(null);
   const dirty = Object.keys(draft).some(
     (key) => draft[key as keyof Settings] !== settings[key as keyof Settings],
@@ -48,6 +55,8 @@ export function SettingsPanel({
     if (!visible) return setConfirmReset(false);
     if (destination.current) {
       jump(sections.indexOf(destination.current));
+      if (destination.current === '模型' && !draft.apiKey)
+        scroller.current?.querySelector<HTMLInputElement>('#api-key')?.focus();
       destination.current = null;
     } else if (scroller.current) {
       scroller.current.scrollTop = offset.current;
@@ -84,7 +93,23 @@ export function SettingsPanel({
     setDraft({ ...draft, ...changes });
   }
 
+  function report(error: unknown, fallback: string) {
+    const field = error instanceof SettingsError ? error.field : undefined;
+    setNotice({ text: messageOf(error, fallback), error: true, field });
+    if (field)
+      scroller.current?.querySelector<HTMLInputElement>('input[name="' + field + '"]')?.focus();
+  }
+
+  function modelField(name: keyof Settings) {
+    return {
+      name,
+      'aria-invalid': notice?.field === name || undefined,
+      'aria-describedby': notice?.field === name ? 'settings-status' : undefined,
+    };
+  }
+
   async function test() {
+    setShow(false);
     cancel();
     const active = new AbortController();
     controller.current = active;
@@ -92,10 +117,10 @@ export function SettingsPanel({
     setTesting(true);
     try {
       await model.test(draft, active.signal);
-      if (!active.signal.aborted) setNotice({ text: '模型连接成功' });
-    } catch (error) {
       if (!active.signal.aborted)
-        setNotice({ text: messageOf(error, '测试失败，请检查模型配置。'), error: true });
+        setNotice({ text: dirty ? '模型连接成功，请点击「保存并应用」' : '模型连接成功' });
+    } catch (error) {
+      if (!active.signal.aborted) report(error, '测试失败，请检查模型配置。');
     } finally {
       if (!active.signal.aborted) setTesting(false);
     }
@@ -114,18 +139,19 @@ export function SettingsPanel({
   function save() {
     cancel();
     setConfirmReset(false);
-    const invalid = scroller.current?.querySelector<HTMLInputElement>('input:invalid');
+    setShow(false);
+    const invalid = scroller.current?.querySelector<HTMLInputElement>('input[type=number]:invalid');
     if (invalid) {
       invalid.focus();
       setNotice({ text: '请检查标记的输入框及数值范围。', error: true });
       return;
     }
     try {
-      setDraft(apply(draft));
-      setShow(false);
-      setNotice({ text: '设置已保存' });
+      const saved = apply(draft);
+      setDraft(saved);
+      setNotice({ text: saved.apiKey ? '设置已保存' : '设置已保存，未配置 API Key，暂不答题。' });
     } catch (error) {
-      setNotice({ text: messageOf(error, '无法保存，请检查脚本管理器授权。'), error: true });
+      report(error, '无法保存，请检查油猴授权。');
     }
   }
 
@@ -211,6 +237,7 @@ export function SettingsPanel({
             <input
               type="url"
               required
+              {...modelField('endpoint')}
               value={draft.endpoint}
               spellcheck={false}
               placeholder={defaults.endpoint}
@@ -225,6 +252,7 @@ export function SettingsPanel({
             <input
               type="text"
               required
+              {...modelField('model')}
               value={draft.model}
               spellcheck={false}
               onInput={(e) => edit({ model: e.currentTarget.value })}
@@ -237,13 +265,12 @@ export function SettingsPanel({
               <input
                 id="api-key"
                 {...(show ? { type: 'text' as const } : { type: 'password' as const })}
+                {...modelField('apiKey')}
                 value={draft.apiKey}
                 spellcheck={false}
                 autocomplete="off"
                 placeholder={
-                  draft.endpoint === settings.endpoint
-                    ? '仅保存在脚本管理器中'
-                    : '更换端点后请重新输入'
+                  draft.endpoint === settings.endpoint ? '仅保存在油猴中' : '更换端点后请重新输入'
                 }
                 onInput={(e) => edit({ apiKey: e.currentTarget.value })}
               />
@@ -279,6 +306,7 @@ export function SettingsPanel({
               <input
                 type="text"
                 required
+                {...modelField('reasoningEffortCustom')}
                 value={draft.reasoningEffortCustom}
                 placeholder="填写模型支持的 reasoning_effort"
                 onInput={(e) => edit({ reasoningEffortCustom: e.currentTarget.value })}
@@ -365,7 +393,11 @@ export function SettingsPanel({
         </div>
       </div>
       <footer>
-        <div role="status" class={notice?.error ? 'error' : notice ? 'success' : ''}>
+        <div
+          id="settings-status"
+          role="status"
+          class={notice?.error ? 'error' : notice ? 'success' : ''}
+        >
           {testing
             ? '正在测试连接…'
             : notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
