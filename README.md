@@ -2,7 +2,7 @@
 
 学习通和智慧树的课程助手。用一个浮动面板查看章节播放进度、搜索答题记录、定位原题和配置模型。
 
-**[安装油猴（Tampermonkey）](https://www.tampermonkey.net/?locale=zh)** · **[安装或更新 sheeeeep](https://raw.githubusercontent.com/hexyans/sheeeeep/main/sheeeeep.user.js)** · [发布记录](https://github.com/hexyans/sheeeeep/releases)
+**[官网](https://sheeeeep.hexyans.com/)** · **[安装油猴（Tampermonkey）](https://www.tampermonkey.net/?locale=zh)** · **[安装或更新 sheeeeep](https://raw.githubusercontent.com/hexyans/sheeeeep/main/sheeeeep.user.js)** · [发布记录](https://github.com/hexyans/sheeeeep/releases)
 
 ## 用油猴安装
 
@@ -81,6 +81,10 @@ git tag -a "v$version" -m "sheeeeep $version"
 ```
 
 更多信息见[更新日志](./CHANGELOG.md)和[验收说明](./docs/ACCEPTANCE.md)。
+
+### 本地预览安装网站
+
+运行 `npm run build:site` 将 [site](./site) 中的页面、小羊图标和四宫格原图打包到 `dist/`。直接打开 `dist/index.html` 即可预览。网站沿用上方的脚本安装链接。
 
 ## 许可
 

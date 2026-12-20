@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -5 78 78" fill="#202126">
+  <defs>
+    <path id="legs" d="M13 39h7v16a3.5 3.5 0 0 1-7 0Zm33 0h7v16a3.5 3.5 0 0 1-7 0Z"/>
+    <path id="wool" d="M8 25a10 10 0 0 1 12-10 10 10 0 0 1 13-2 10 10 0 0 1 13 2 10 10 0 0 1 12 10 10 10 0 0 1 0 15 10 10 0 0 1-12 5 10 10 0 0 1-13 1 10 10 0 0 1-13-1 10 10 0 0 1-12-5 10 10 0 0 1 0-15Z"/>
+    <path id="head" d="M56 20c-4-3-9-2-13 1 2 5 6 7 11 6 1 8 6 12 13 12 6 0 9-6 6-12l-5-8c-3-4-9-4-12 1Z"/>
+  </defs>
+  <g stroke="#fff" stroke-width="4" stroke-linejoin="round">
+    <use href="#legs"/>
+    <use href="#wool" stroke-width="8"/>
+    <use href="#head"/>
+  </g>
+  <use href="#legs"/>
+  <use href="#wool" fill="#fff" stroke="#202126" stroke-width="4"/>
+  <use href="#head"/>
+  <circle cx="64" cy="25" r="2.5" fill="#fff"/>
+</svg>
