@@ -174,7 +174,7 @@ test('manual migration for a fresh installation ignores page-provided keys, endp
   });
   await openTab(page, '设置');
   const rate = page.getByLabel('播放速率');
-  await expect(rate).toHaveValue('1');
+  await expect(rate).toHaveValue('2');
   await page.getByRole('button', { name: '导入旧版偏好' }).click();
   await expect(rate).toHaveValue('2.5');
   await expect(page.getByRole('switch', { name: '自动提交章节作业' })).not.toBeChecked();
@@ -240,4 +240,23 @@ test('invalid provider settings lead to the field even when saved from a differe
   await save.click();
   await expect(page.getByRole('status')).toContainText('未配置 API Key');
   expect(await calls(page)).toHaveLength(0);
+});
+
+test('saving automatic answers off and a custom speed persists both preferences', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  await openTab(page, '设置');
+  const toggle = page.getByRole('switch', { name: '自动答题', exact: true });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(page.getByRole('switch', { name: '自动提交章节作业' })).toHaveCount(0);
+  await page.getByLabel('播放速率').selectOption('1.25');
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.parse(String(window.harness.saved['sheeeeep:settings:v1']))),
+    )
+    .toMatchObject({ autoAnswer: false, rate: 1.25 });
 });

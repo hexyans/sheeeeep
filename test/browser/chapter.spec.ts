@@ -279,3 +279,85 @@ test('a model rate limit applies to the rest of this chapter run and clears on r
   await expect.poll(() => events(page)).toEqual(['option-1', 'draft', 'option-2', 'draft']);
   expect(await calls(page)).toHaveLength(3);
 });
+
+test('disabled answers skip work and continue to the book and next chapter', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item, {
+      settings: { autoAnswer: false },
+      html:
+        chapter(item).html +
+        '<script>window.onchangepage=n=>harness.events.push("book-"+n)</script>',
+      routes: {
+        '/cards':
+          '<div class="ans-job"><iframe src="/api/work"></iframe><iframe src="/modules/innerbook/index.html"></iframe></div>',
+        '/modules/innerbook/index.html': '<script>window.getFrameAttr=()=>24</script>',
+      },
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('跳过章节作业');
+  await expect.poll(() => events(page), { timeout: 9000 }).toEqual(['book-24', 'next']);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const url of [urls.work, urls.exam, urls.zhs]) {
+  test('skips standalone questions when disabled on ' + url, async ({ page, visit }) => {
+    await visit({ url, html: choice('例题'), settings: { autoAnswer: false } });
+    await expect(page.getByRole('log')).toContainText('跳过本页题目');
+    expect(await calls(page)).toEqual([]);
+    expect(await events(page)).toEqual([]);
+  });
+}
+
+test('falls back to 1.75x and resumes promptly after mouse leave despite a long interval', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.chapter,
+    html: '<iframe id="iframe" src="/cards"></iframe>',
+    settings: { interval: 10 },
+    routes: {
+      '/cards': '<div class="ans-job"><iframe src="/modules/video/index.html"></iframe></div>',
+      '/modules/video/index.html': `<video id="player" preload="none" src="/fixture"></video>
+      <script>
+      let paused=false, speed=1, start;
+      Object.defineProperties(player,{
+        paused:{get:()=>paused},
+        playbackRate:{get:()=>speed,set:value=>{if(value>1.75)throw Error();speed=value}}
+      });
+      player.play=async()=>{paused=false;player.dataset.ms=performance.now()-start};
+      top.document.addEventListener('mouseleave',()=>{
+        start=performance.now();paused=true;player.dispatchEvent(new Event('pause'));
+      });
+      </script>`,
+    },
+  });
+  const player = page.frameLocator('#iframe').frameLocator('iframe').locator('#player');
+  await expect(player).toHaveJSProperty('playbackRate', 1.75);
+  await page.evaluate(() => document.dispatchEvent(new MouseEvent('mouseleave')));
+  await expect(player).toHaveAttribute('data-ms', /\d/);
+  const elapsed = Number(await player.getAttribute('data-ms'));
+  console.log('Simulated mouseleave to play (ms)', elapsed);
+  expect(elapsed).toBeLessThan(200);
+});
+
+test('a player that resets high speeds asynchronously settles at 1.5x', async ({ page, visit }) => {
+  await visit({
+    url: urls.chapter,
+    html: '<iframe id="iframe" src="/cards"></iframe>',
+    routes: {
+      '/cards': '<div class="ans-job"><iframe src="/modules/video/index.html"></iframe></div>',
+      '/modules/video/index.html': `<video id="player" preload="none" src="/fixture"></video>
+      <script>
+      Object.defineProperty(player,'paused',{get:()=>false});
+      player.onratechange=()=>{if(player.playbackRate>1.5)player.playbackRate=1};
+      </script>`,
+    },
+  });
+  const player = page.frameLocator('#iframe').frameLocator('iframe').locator('#player');
+  await expect(player).toHaveJSProperty('playbackRate', 1.5);
+  await expect(page.locator('.overview-detail')).toContainText('1.5 倍速');
+});

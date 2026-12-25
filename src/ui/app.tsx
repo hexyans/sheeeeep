@@ -140,7 +140,7 @@ export function App({ page, url }: { page: Page; url: string }) {
             totals={totals}
             page={page}
             pageTitle={pages[page]}
-            configured={!!settings.apiKey}
+            configured={!settings.autoAnswer || !!settings.apiKey}
             autoSubmit={settings.autoSubmit}
             threshold={settings.submitThreshold}
             visible={!minimized && tab === 'activity'}

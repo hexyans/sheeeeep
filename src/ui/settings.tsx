@@ -149,7 +149,12 @@ export function SettingsPanel({
     try {
       const saved = await apply(draft);
       setDraft(saved);
-      setNotice({ text: saved.apiKey ? '设置已保存' : '设置已保存，未配置 API Key，暂不答题。' });
+      setNotice({
+        text:
+          !saved.autoAnswer || saved.apiKey
+            ? '设置已保存'
+            : '设置已保存，未配置 API Key，暂不答题。',
+      });
     } catch (error) {
       report(error, '无法保存，请检查存储权限。');
     }
@@ -335,19 +340,28 @@ export function SettingsPanel({
             </select>
           </label>
           {toggle('muted', '静音播放')}
-          {toggle('questionsOnly', '只处理题目')}
           {toggle('nextChapter', '自动下一章')}
-          {toggle('autoSubmit', '自动提交章节作业')}
-          {draft.autoSubmit && numberInput('submitThreshold', '提交所需填入率（%）')}
-          <p class="hint">填入率不代表正确率。开启自动提交后，达到门槛就会请求提交章节作业。</p>
+          {draft.autoAnswer && (
+            <>
+              {toggle('autoSubmit', '自动提交章节作业')}
+              {draft.autoSubmit && numberInput('submitThreshold', '提交所需填入率（%）')}
+              <p class="hint">填入率不代表正确率。开启自动提交后，达到门槛就会请求提交章节作业。</p>
+            </>
+          )}
         </section>
         <section tabIndex={-1} aria-label="答题与切换">
           <h3>
             <Icon name="answers" />
             答题与切换
           </h3>
-          {toggle('nextExam', '学习通考试自动切题')}
-          {toggle('nextZhs', '智慧树自动切题')}
+          {toggle('autoAnswer', '自动答题')}
+          <p class="hint">关闭后跳过章节作业、独立作业和考试，继续处理音视频、文档和电子书。</p>
+          {draft.autoAnswer && (
+            <>
+              {toggle('nextExam', '学习通考试自动切题')}
+              {toggle('nextZhs', '智慧树自动切题')}
+            </>
+          )}
           {numberInput('interval', '答题与切换间隔（秒）', 1)}
           {numberInput('similarity', '选项匹配相似度（%）')}
           <p class="hint">100% 要求选项文字完全匹配。模型直接返回选项字母时按字母定位。</p>

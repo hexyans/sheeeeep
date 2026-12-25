@@ -5,7 +5,7 @@ export interface StorageAdapter {
   set(key: string, value: string | boolean): void;
 }
 
-export const rates = [1, 1.5, 2, 2.5, 3];
+export const rates = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 export const efforts = {
   default: '模型默认',
   none: '关闭',
@@ -23,11 +23,11 @@ export const defaults = {
   reasoningEffort: 'default' as keyof typeof efforts,
   reasoningEffortCustom: '',
   sendImages: true,
-  rate: 1,
+  rate: 2,
   muted: true,
   autoSubmit: true,
   nextChapter: true,
-  questionsOnly: false,
+  autoAnswer: true,
   nextExam: true,
   nextZhs: true,
   interval: 1,
@@ -122,7 +122,6 @@ function legacySettings(legacy: RecordValue): RecordValue {
     rate: param('cx', '视频速率'),
     autoSubmit: param('cx', '章节作业自动提交'),
     nextChapter: param('cx', '是否自动下一章节'),
-    questionsOnly: param('cx', '只答题，不做其他'),
     nextExam: param('cx', '是否自动切换'),
     nextZhs: param('zhs', '是否自动切换'),
     interval: option('间隔'),
@@ -148,7 +147,7 @@ function readSettings(source: RecordValue): Settings {
     muted: bool(source.muted, d.muted),
     autoSubmit: bool(source.autoSubmit, d.autoSubmit),
     nextChapter: bool(source.nextChapter, d.nextChapter),
-    questionsOnly: bool(source.questionsOnly, d.questionsOnly),
+    autoAnswer: bool(source.autoAnswer, d.autoAnswer),
     nextExam: bool(source.nextExam, d.nextExam),
     nextZhs: bool(source.nextZhs, d.nextZhs),
     interval: int(source.interval, d.interval, 1),
@@ -258,13 +257,7 @@ export function legacyPreferences(text: string | null): Partial<Settings> {
   const source = parse(text);
   const fields = legacySettings(source);
   const picked: Partial<Settings> = {};
-  for (const key of [
-    'autoSubmit',
-    'nextChapter',
-    'questionsOnly',
-    'nextExam',
-    'nextZhs',
-  ] as const) {
+  for (const key of ['autoSubmit', 'nextChapter', 'nextExam', 'nextZhs'] as const) {
     const value = fields[key];
     if (typeof value === 'boolean') picked[key] = value;
   }

@@ -120,9 +120,9 @@ async function readDocument(frame: Frame, task: Task) {
 async function processFrame(frame: Frame, task: Task) {
   const { kind, doc, element } = frame;
   if (isFinished(element)) return true;
-  if (kind === 'work') return work(frame, task);
-  if (task.settings.questionsOnly) {
-    task.progress.log('已开启只答题，跳过其他任务。');
+  if (kind === 'work') {
+    if (task.settings.autoAnswer) return work(frame, task);
+    task.progress.log('自动答题已关闭，跳过章节作业。');
     return true;
   }
   if (kind === 'video' || kind === 'audio') {

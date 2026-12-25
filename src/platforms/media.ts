@@ -1,4 +1,5 @@
-import { delay, UserError, waitFor } from '../core/async.ts';
+import { rates } from '../core/config.ts';
+import { UserError, waitFor } from '../core/async.ts';
 import { check, type Task } from '../core/progress.ts';
 
 export async function playMedia(
@@ -36,40 +37,55 @@ export async function playMedia(
   let ended = false;
   let blocked = false;
   let retries = 0;
-  let requestedRate = settings.rate;
-  let rateChanges = 0;
+  const candidates = rates.filter((rate) => rate <= settings.rate).reverse();
+  let rateIndex = 0;
+  let attempted = false;
   let lastTime = media.currentTime;
   let lastProgress = Date.now();
   let nextPlay = 0;
   const onEnd = () => {
     ended = true;
   };
-  const onPause = () => {
-    nextPlay = Date.now() + settings.interval * 1000;
-  };
   const stop = () => {
     if (owned && !media.paused) media.pause();
   };
   const applyRate = () => {
-    if (media.playbackRate === requestedRate || (requestedRate === 1 && rateChanges > 0)) return;
-    if (++rateChanges <= 2) {
-      try {
-        media.playbackRate = requestedRate;
+    // A player may throw, clamp the value, or reset it after the setter returns.
+    while (rateIndex < candidates.length) {
+      const rate = candidates[rateIndex]!;
+      if (media.playbackRate === rate) {
+        attempted = false;
         return;
-      } catch {
-        // Some players only support the default speed.
       }
+      if (!attempted) {
+        try {
+          media.playbackRate = rate;
+          if (media.playbackRate === rate) {
+            attempted = true;
+            return;
+          }
+        } catch {
+          // Try the next lower speed.
+        }
+      }
+      attempted = false;
+      rateIndex++;
     }
-    requestedRate = 1;
-    try {
-      media.playbackRate = 1;
-    } catch {
-      /* follow the player's own rate */
-    }
-    progress.log('播放器限制了倍速，已恢复默认速率。', 'warning');
   };
+  // Wake the same loop on pause, so cancellation and retry checks still apply.
+  const waitForUpdate = () =>
+    new Promise<void>((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        media.removeEventListener('pause', wake);
+        signal.removeEventListener('abort', wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, media.paused ? Math.min(500, nextPlay - Date.now()) : 500);
+      media.addEventListener('pause', wake);
+      signal.addEventListener('abort', wake, { once: true });
+    });
   media.addEventListener('ended', onEnd);
-  media.addEventListener('pause', onPause);
   signal.addEventListener('abort', stop, { once: true });
   try {
     check(task);
@@ -86,6 +102,8 @@ export async function playMedia(
       if (Date.now() - lastProgress > 90000)
         throw new UserError(`${name}长时间没有进度，已暂停本章任务。`);
       if (media.paused && Date.now() >= nextPlay) {
+        // Limit repeated play/pause cycles if the platform keeps pausing.
+        nextPlay = Date.now() + 150;
         owned = true;
         // Don't wait indefinitely on an unresolved HTMLMediaElement.play().
         let failure = '';
@@ -103,7 +121,7 @@ export async function playMedia(
           } else if (++retries >= 5) {
             throw new UserError(`${name}多次播放失败，请手动检查播放器。`);
           }
-          nextPlay = Date.now() + Math.max(1500, settings.interval * 1000);
+          nextPlay = Date.now() + 1500;
         }
       }
       if (media.paused) {
@@ -130,14 +148,14 @@ export async function playMedia(
           duration,
         });
       }
-      await delay(500, signal);
+      if (media.paused && Date.now() >= nextPlay) continue;
+      await waitForUpdate();
     }
     check(task);
     progress.log(`${name}已播放完成。`, 'success');
   } finally {
     signal.removeEventListener('abort', stop);
     media.removeEventListener('ended', onEnd);
-    media.removeEventListener('pause', onPause);
     stop();
   }
 }
