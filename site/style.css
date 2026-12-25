@@ -79,8 +79,7 @@ header {
 
 .title,
 .actions,
-.actions a,
-.note {
+.actions a {
   display: flex;
   align-items: center;
 }
@@ -216,18 +215,6 @@ section a {
 
 section a:hover {
   text-decoration-color: currentColor;
-}
-
-.note {
-  gap: 8px;
-  margin-top: 26px;
-  font-size: 14px;
-  color: #676b74;
-}
-
-.note svg {
-  width: 17px;
-  height: 17px;
 }
 
 .preview {
