@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Script } from 'node:vm';
 import { build } from 'esbuild';
 import { matches } from '../src/core/routes.ts';
@@ -51,7 +52,7 @@ const styles = await build({
   write: false,
   target: ['chrome109', 'firefox115', 'safari16'],
 });
-const result = await build({
+const options = {
   entryPoints: ['src/main.tsx'],
   bundle: true,
   platform: 'browser',
@@ -66,26 +67,78 @@ const result = await build({
     __VERSION__: JSON.stringify(version),
     __STYLE__: JSON.stringify(styles.outputFiles[0].text),
   },
-  banner: { js: banner },
   footer: { js: `\n/*!\n${notices.join('\n\n')}\n*/` },
-});
-const output = result.outputFiles[0].text;
-const file = `${name}.user.js`;
-new Script(output, { filename: file });
-if (process.argv.includes('--check')) {
-  const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
-  if (
-    [lock, lock.packages['']].some((record) => record.name !== name || record.version !== version)
-  )
-    throw new Error('package-lock.json 与 package.json 的名称或版本不同步');
-  const changelog = await readFile('CHANGELOG.md', 'utf8');
-  if (!changelog.split('\n').some((line) => line.startsWith(`## ${version} `)))
-    throw new Error(`请在 CHANGELOG.md 中记录 ${version} 版本`);
-  if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== `v${version}`)
-    throw new Error(`发布标签应为 v${version}`);
-  if ((await readFile(file, 'utf8')) !== output)
-    throw new Error(`${file} 与源码不一致，请执行 npm run build`);
-} else {
-  await writeFile(file, output);
+};
+if (!process.argv.includes('--chrome')) {
+  const result = await build({ ...options, banner: { js: banner } });
+  const output = result.outputFiles[0].text;
+  const file = `${name}.user.js`;
+  new Script(output, { filename: file });
+  if (process.argv.includes('--check')) {
+    const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+    if (
+      [lock, lock.packages['']].some((record) => record.name !== name || record.version !== version)
+    )
+      throw new Error('package-lock.json 与 package.json 的名称或版本不同步');
+    const changelog = await readFile('CHANGELOG.md', 'utf8');
+    if (!changelog.split('\n').some((line) => line.startsWith(`## ${version} `)))
+      throw new Error(`请在 CHANGELOG.md 中记录 ${version} 版本`);
+    if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== `v${version}`)
+      throw new Error(`发布标签应为 v${version}`);
+    if ((await readFile(file, 'utf8')) !== output)
+      throw new Error(`${file} 与源码不一致，请执行 npm run build`);
+  } else {
+    await writeFile(file, output);
+  }
+  console.log(`${file} v${version} · ${Buffer.byteLength(output)} bytes`);
 }
-console.log(`${file} v${version} · ${Buffer.byteLength(output)} bytes`);
+if (!process.argv.includes('--userscript')) {
+  const outdir = 'dist/chrome';
+  const manifest = {
+    manifest_version: 3,
+    name,
+    version,
+    description,
+    author,
+    homepage_url: homepage,
+    minimum_chrome_version: '116',
+    icons: { 128: 'icon.png' },
+    permissions: ['storage'],
+    host_permissions: [
+      'https://*/*',
+      'http://localhost/*',
+      'http://127.0.0.1/*',
+      'http://[::1]/*',
+      ...new Set(matches.map((pattern) => 'http://' + pattern.split('/')[2] + '/*')),
+    ],
+    background: { service_worker: 'background.js' },
+    content_scripts: [
+      { matches, js: ['bridge.js'], world: 'MAIN', run_at: 'document_start' },
+      { matches, js: ['content.js'], run_at: 'document_end' },
+    ],
+  };
+  await mkdir(outdir, { recursive: true });
+  await copyFile('src/extension/icon.png', outdir + '/icon.png');
+  await build({
+    ...options,
+    entryPoints: {
+      content: 'src/main.tsx',
+      background: 'src/extension/background.ts',
+      bridge: 'src/extension/bridge.ts',
+    },
+    outdir,
+    write: true,
+    plugins: [
+      {
+        name: 'chrome-runtime',
+        setup(builder) {
+          builder.onResolve({ filter: /\/core\/runtime\.ts$/ }, () => ({
+            path: resolve('src/extension/content.ts'),
+          }));
+        },
+      },
+    ],
+  });
+  await writeFile(outdir + '/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+  console.log(outdir + ' v' + version);
+}

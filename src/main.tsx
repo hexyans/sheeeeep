@@ -1,3 +1,4 @@
+import { prepareStorage } from './core/runtime.ts';
 import { render } from 'preact';
 import { identifyPage } from './core/routes.ts';
 import { App } from './ui/app.tsx';
@@ -56,6 +57,7 @@ function start() {
   resume();
 }
 
-if (document.readyState === 'loading')
+if (prepareStorage) void prepareStorage().then(start);
+else if (document.readyState === 'loading')
   document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();

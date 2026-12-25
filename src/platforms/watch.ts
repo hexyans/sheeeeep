@@ -1,3 +1,4 @@
+import { pageMethod } from '../core/runtime.ts';
 import { delay, messageOf } from '../core/async.ts';
 import { cancelled, check, type Task } from '../core/progress.ts';
 
@@ -69,7 +70,7 @@ export function visible(el: HTMLElement) {
 export async function pageAction(page: Window, name: string, task: Task, ...args: unknown[]) {
   check(task);
   try {
-    const fn = Reflect.get(page, name);
+    const fn = pageMethod(page, name);
     if (typeof fn !== 'function') {
       task.progress.log(`页面未提供 ${name}()，请手动操作。`, 'warning');
       return false;

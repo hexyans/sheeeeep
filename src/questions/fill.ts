@@ -1,3 +1,4 @@
+import { getEditor, type Editor } from '../core/runtime.ts';
 import { UserError, waitFor } from '../core/async.ts';
 import type { Answer } from './answers.ts';
 import type { Question } from './read.ts';
@@ -18,12 +19,6 @@ function selected(option: HTMLElement) {
   return option.matches(selectedSelector) || !!option.querySelector(selectedSelector);
 }
 
-interface Editor {
-  setContent(value: string): void;
-  getContentTxt?(): string;
-  getPlainTxt?(): string;
-}
-
 interface Field {
   read(): string;
   write(value: string): void;
@@ -32,10 +27,9 @@ interface Field {
 function editorField(el: HTMLElement, page: Window): Field | undefined {
   const name = el.getAttribute('name');
   if (!name || el.tagName !== 'TEXTAREA') return;
-  const ue = (page as Window & { UE?: { getEditor?(name: string): Editor } }).UE;
   let editor: Editor | undefined;
   try {
-    editor = ue?.getEditor?.(name);
+    editor = getEditor(page, name);
   } catch {
     return;
   }

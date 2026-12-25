@@ -1,6 +1,6 @@
 import { delay } from '../core/async.ts';
 import { check, type Task } from '../core/progress.ts';
-import { pageWindow } from '../core/gm.ts';
+import { pageWindow } from '../core/runtime.ts';
 import { roots, questionVersion, rootSelector, type Layout } from '../questions/read.ts';
 import { answerQuestions } from '../questions/run.ts';
 import { pageAction, visible, watchPage } from './watch.ts';

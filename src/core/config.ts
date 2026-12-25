@@ -57,7 +57,7 @@ export function loadTheme(storage: StorageAdapter): Theme {
 }
 
 export function saveTheme(storage: StorageAdapter, theme: Theme) {
-  storage.set(keys.theme, theme);
+  return storage.set(keys.theme, theme);
 }
 
 type RecordValue = Record<string, unknown>;
@@ -244,11 +244,11 @@ export function saveSettings(storage: StorageAdapter, input: Settings) {
 }
 
 export function savePanel(storage: StorageAdapter, panel: PanelState) {
-  storage.set(keys.panel, JSON.stringify(panel));
+  return storage.set(keys.panel, JSON.stringify(panel));
 }
 
 export function saveEnabled(storage: StorageAdapter, enabled: boolean) {
-  storage.set(keys.enabled, enabled);
+  return storage.set(keys.enabled, enabled);
 }
 
 // A renamed userscript may receive a fresh storage area. The site controls

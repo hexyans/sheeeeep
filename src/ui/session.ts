@@ -7,11 +7,10 @@ import {
   type Theme,
   saveEnabled,
   savePanel,
-  saveSettings,
   type PanelState,
   type Settings,
 } from '../core/config.ts';
-import { request, storage } from '../core/gm.ts';
+import { request, storage, persist } from '../core/runtime.ts';
 import { Progress, initialSnapshot, summarize } from '../core/progress.ts';
 import { type Page } from '../core/routes.ts';
 import { runPage } from '../core/run.ts';
@@ -50,10 +49,10 @@ export function useSession(page: Page, url: string) {
     return () => dark.removeEventListener('change', update);
   }, [dark]);
   const resolvedTheme = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
-  function changeTheme(next: Theme) {
+  async function changeTheme(next: Theme) {
     setTheme(next);
     try {
-      saveTheme(storage, next);
+      await saveTheme(storage, next);
     } catch {
       progress.log('外观只在本页生效，无法写入存储。', 'warning');
     }
@@ -82,10 +81,10 @@ export function useSession(page: Page, url: string) {
     return next.href;
   }, [page, url]);
 
-  function remember(next: PanelState) {
+  async function remember(next: PanelState) {
     setPanel(next);
     try {
-      savePanel(storage, next);
+      await savePanel(storage, next);
     } catch {
       progress.log('面板位置未能保存。', 'warning');
     }
@@ -96,18 +95,18 @@ export function useSession(page: Page, url: string) {
     progress.stopPending();
   }
 
-  function toggle() {
+  async function toggle() {
     stop();
     setEnabled(!enabled);
     try {
-      saveEnabled(storage, !enabled);
+      await saveEnabled(storage, !enabled);
     } catch {
       progress.log('脚本开关只在本页生效，无法写入存储。', 'warning');
     }
   }
 
-  function apply(draft: Settings) {
-    const next = saveSettings(storage, draft);
+  async function apply(draft: Settings) {
+    const next = await persist(draft);
     if (JSON.stringify(settings) !== JSON.stringify(next)) {
       stop();
       setSettings(next);

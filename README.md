@@ -4,6 +4,14 @@
 
 **[官网](https://sheeeeep.hexyans.com/)** · **[安装油猴（Tampermonkey）](https://www.tampermonkey.net/?locale=zh)** · **[安装或更新 sheeeeep](https://raw.githubusercontent.com/hexyans/sheeeeep/main/sheeeeep.user.js)** · [发布记录](https://github.com/hexyans/sheeeeep/releases)
 
+## 安装 Chrome 扩展
+
+Chrome 116 及以上可直接使用 Manifest V3 扩展，无需油猴。两种版本请只启用一个。设置和 API Key 各自独立，切换版本后需要重新配置，尤其注意核对自动提交开关。
+
+1. 在仓库根目录用 Node.js 24 执行 `npm ci --ignore-scripts` 和 `npm run build:chrome`。如果已有扩展压缩包，直接解压即可。
+2. 打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择 `dist/chrome/` 或解压后包含 `manifest.json` 的目录。
+3. 刷新已打开的课程页，在右上角面板中配置。更新时重新构建或替换原目录的文件，在扩展管理页点击「重新加载」，再刷新课程页。
+
 ## 用油猴安装
 
 1. 在[油猴官网](https://www.tampermonkey.net/?locale=zh)选择当前浏览器，安装并启用扩展。
@@ -42,30 +50,32 @@
 ### 遇到问题
 
 - **模型拒绝访问或限流**。收到 HTTP 401、402、403、404 或 429 时，助手会停止本轮查询，包括同章的其他作业。请核对配置和额度，或稍后点「重新检查」。
-- **面板不出现**。在油猴管理面板确认脚本已启用，并检查网站访问权限。支持课程首页、章节页、新版作业、考试及智慧树的 `stuExamWeb.html` 页面，网址规则见 [routes.ts](./src/core/routes.ts)。旧版章节页可在「日志」底部点「新版章节」切换，助手不会强制改写当前页面地址。
+- **面板不出现**。在 Chrome 扩展管理页或油猴管理面板确认已启用，并检查网站访问权限。支持课程首页、章节页、新版作业、考试及智慧树的 `stuExamWeb.html` 页面，网址规则见 [routes.ts](./src/core/routes.ts)。旧版章节页可在「日志」底部点「新版章节」切换，助手不会强制改写当前页面地址。
 - **答案没有填入**。查看答题页提示。选项有歧义、输入框数量不匹配、图片或字体不可用、已有不同手填答案时，助手会留下提示。必要时手动填写。
 - **没有切换到下一章**。无题或零填入时不会提交。低于门槛或关闭自动提交时，有已填入内容会尝试暂存。平台未确认提交、任务框消失或存在无法识别或访问的任务时，请在课程页核对。手动完成任务后可点「重新检查」。
 - **无法播放或识别内容**。浏览器可能要求手动点击播放。跨域框架、封闭的页面内容、平台改版或缺少页面功能也会影响识别。助手不会改写全局计时器、网络请求或选区函数。
 
 ## 数据与权限
 
-- 设置和 API Key 分开保存在油猴中。更换端点会清空草稿里的旧密钥。脚本不向网页的 `localStorage` 写入配置，仅在你主动导入偏好时读取本站的 `config`。
+- 设置和 API Key 分开保存在油猴存储或 Chrome 扩展的 `chrome.storage.local` 中。更换端点会清空草稿里的旧密钥。脚本不向网页的 `localStorage` 写入配置，仅在你主动导入偏好时读取本站的 `config`。
 - 配置密钥后，答题会将题干和选项发送到指定模型。图片发送默认开启，关闭后跳过图片题。支持 PNG、JPEG、GIF 和 WebP，每题最多 12 张，单张不超过 10 MiB，合计不超过 20 MiB。
-- `@connect *` 用于自定义模型地址、课程图片和字体表。遇到需要匹配字体的题目时，脚本可从 `www.forestpolice.org` 下载并缓存字形表。该请求不携带模型密钥或题目内容。
+- 为支持自定义模型端点，Chrome 版申请所有 HTTPS 网站的访问权限，以及本机与支持的课程域名的 HTTP 权限。页面脚本仅按 [网址规则](./src/core/routes.ts) 注入。后台请求不携带 Cookie，拒绝重定向。
+- 油猴版的 `@connect *` 用于自定义模型地址、课程图片和字体表。遇到需要匹配字体的题目时，脚本可从 `www.forestpolice.org` 下载并缓存字形表。该请求不携带模型密钥或题目内容。
 - 日志和答题列表仅用于当前页面显示。模型连接测试不发送题目。请勿将密钥、真实题目或含个人资料的调试记录提交到仓库。
 
 ## 开发与版本管理
 
-使用 Node.js 24 和 npm。源码在 [src](./src)，构建脚本将依赖、样式和图标一并打进根目录安装包。请修改源码后构建，不要手改生成文件。
+使用 Node.js 24 和 npm。源码在 [src](./src)，`npm run build` 同时生成根目录的 `sheeeeep.user.js` 和 `dist/chrome/`。也可以分别运行 `npm run build:userscript` 或 `npm run build:chrome`。请修改源码后构建，不要手改生成文件。
 
 ```sh
 npm ci --ignore-scripts
-npx playwright install --only-shell chromium firefox
+npm run build
+npx playwright install chromium firefox
 npm run check
 npm run test:browser -- --browser=firefox
 ```
 
-`npm test` 运行单元测试。`npm run test:browser` 直接加载已生成的用户脚本，用临时的无窗口 Chromium、模拟课程页面、模拟模型和模拟脚本管理器验证交互，不需要真实账号。完整检查还包括格式、类型和安装包逐字节比对。
+`npm test` 运行单元测试。`npm run test:browser` 直接加载已生成的用户脚本，用临时的无窗口 Chromium、模拟课程页面、模拟模型和模拟脚本管理器验证交互，不需要真实账号。Chromium 测试还会在临时配置目录加载真实扩展，用本机模拟模型验证设置保存、编辑器和嵌套页面。可用 `TEST_SLOW_MODEL=1 npm run test:browser -- extension.spec.ts` 验证延迟 32 秒的响应。完整检查还包括格式、类型和安装包逐字节比对。
 
 修改源文件后先运行 `npm run build` 再检查。仓库工作流和本地双浏览器验证使用同一组用例。[验收说明](./docs/ACCEPTANCE.md)列出检查条件和复现方法。
 

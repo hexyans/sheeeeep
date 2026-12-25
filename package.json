@@ -24,7 +24,9 @@
     "test": "node --test test/*.test.ts",
     "test:browser": "playwright test",
     "check": "npm run format:check && npm run typecheck && npm test && npm run check:dist && npm run test:browser",
-    "version": "npm run build"
+    "version": "npm run build",
+    "build:chrome": "node scripts/build.mjs --chrome",
+    "build:userscript": "node scripts/build.mjs --userscript"
   },
   "dependencies": {
     "@fredli74/typr": "0.3.10",
@@ -34,6 +36,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@types/blueimp-md5": "2.18.2",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^24.0.0",
     "axe-core": "4.14.1",
     "esbuild": "0.28.2",

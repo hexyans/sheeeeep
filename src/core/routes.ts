@@ -1,3 +1,4 @@
+export const tableUrl = 'https://www.forestpolice.org/ttf/2.0/table.json';
 const courseDomains = ['chaoxing.com', 'edu.cn', 'nbdlib.cn', 'hnsyu.net', 'gdhkmooc.com'];
 const examDomain = 'zhihuishu.com';
 

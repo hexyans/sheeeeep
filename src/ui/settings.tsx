@@ -13,7 +13,7 @@ import { Icon } from './icons.tsx';
 
 interface Props {
   settings: Settings;
-  apply: (value: Settings) => Settings;
+  apply: (value: Settings) => Promise<Settings>;
   model: Model;
   visible: boolean;
   enabled: boolean;
@@ -136,7 +136,7 @@ export function SettingsPanel({
     }
   }
 
-  function save() {
+  async function save() {
     cancel();
     setConfirmReset(false);
     setShow(false);
@@ -147,11 +147,11 @@ export function SettingsPanel({
       return;
     }
     try {
-      const saved = apply(draft);
+      const saved = await apply(draft);
       setDraft(saved);
       setNotice({ text: saved.apiKey ? '设置已保存' : '设置已保存，未配置 API Key，暂不答题。' });
     } catch (error) {
-      report(error, '无法保存，请检查油猴授权。');
+      report(error, '无法保存，请检查存储权限。');
     }
   }
 
@@ -270,7 +270,7 @@ export function SettingsPanel({
                 spellcheck={false}
                 autocomplete="off"
                 placeholder={
-                  draft.endpoint === settings.endpoint ? '仅保存在油猴中' : '更换端点后请重新输入'
+                  draft.endpoint === settings.endpoint ? '仅保存在本地' : '更换端点后请重新输入'
                 }
                 onInput={(e) => edit({ apiKey: e.currentTarget.value })}
               />

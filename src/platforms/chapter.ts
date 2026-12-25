@@ -1,5 +1,5 @@
 import { delay, messageOf, UserError, waitFor } from '../core/async.ts';
-import { pageWindow } from '../core/gm.ts';
+import { pageMethod, pageWindow } from '../core/runtime.ts';
 import { check, cancelled, type Task } from '../core/progress.ts';
 import { answerQuestions, canSubmit } from '../questions/run.ts';
 import {
@@ -72,7 +72,7 @@ async function work(frame: Frame, task: Task) {
     progress.log('填写结果已变化，已取消本次提交。', 'warning');
     return false;
   }
-  if (typeof Reflect.get(page, 'submitCheckTimes') !== 'function') {
+  if (typeof pageMethod(page, 'submitCheckTimes') !== 'function') {
     progress.log('未找到确认提交功能，请手动提交。', 'warning');
     return false;
   }
@@ -134,7 +134,7 @@ async function processFrame(frame: Frame, task: Task) {
     return readDocument(frame, task);
   }
   task.progress.setStage({ label: '查看电子书', hint: '正在检查电子书末页' });
-  const getAttr = Reflect.get(frame.page, 'getFrameAttr');
+  const getAttr = pageMethod(frame.page, 'getFrameAttr');
   const end = typeof getAttr === 'function' ? getAttr.call(frame.page, 'end') : null;
   if (end == null) throw new UserError('未获取到电子书末页，请手动阅读。');
   if (!(await pageAction(pageWindow(), 'onchangepage', task, end))) return false;

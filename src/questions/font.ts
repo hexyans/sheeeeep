@@ -1,7 +1,6 @@
 import { UserError } from '../core/async.ts';
-import { request, storage } from '../core/gm.ts';
-
-const tableUrl = 'https://www.forestpolice.org/ttf/2.0/table.json';
+import { request, storage } from '../core/runtime.ts';
+import { tableUrl } from '../core/routes.ts';
 const key = 'fontTable';
 type Table = Record<string, number>;
 let cache: Table | undefined;
@@ -28,7 +27,7 @@ async function getTable(signal: AbortSignal) {
   cache = readTable(response.responseText);
   if (cache) {
     try {
-      storage.set(key, response.responseText!);
+      await storage.set(key, response.responseText!);
     } catch {
       // A storage quota failure does not invalidate the in-memory table.
     }

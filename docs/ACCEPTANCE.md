@@ -1,11 +1,12 @@
 # sheeeeep 0.3.2 本地验收
 
-验收对象是项目根目录的 [sheeeeep.user.js](../sheeeeep.user.js)。浏览器测试直接加载该安装文件，使用 Playwright 临时浏览器环境，拦截页面请求并模拟脚本管理器、模型和课程接口。测试不登录真实账号，不消耗模型额度，也不提交真实作业。
+验收对象是项目根目录的 [sheeeeep.user.js](../sheeeeep.user.js) 和 `dist/chrome/` 中的 Manifest V3 扩展。浏览器测试直接加载构建产物，使用 Playwright 临时浏览器环境，拦截页面请求并模拟脚本管理器、模型和课程接口。测试不登录真实账号，不消耗模型额度，也不提交真实作业。
 
 ## 检查范围
 
 | 项目           | 验收条件                                                                                                                                           | 相关用例                                                                                                           |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Chrome 扩展    | 在临时 Chromium 配置中加载扩展，用键盘保存模型配置，切换页面后验证本机模型请求、富文本编辑器、切题和嵌套框架暂存。                                 | [扩展](../test/browser/extension.spec.ts)                                                                          |
 | 操作与布局     | 桌面面板宽 348px，日志及短题单按内容收缩。切换页签时标题栏稳定，主要按钮留在可见区域。支持拖动、键盘移动和复位。                                   | [交互](../test/browser/experience.spec.ts)、[面板](../test/browser/panel.spec.ts)                                  |
 | 窄屏           | 覆盖 280×260、320×400、360×740、768×320、1440×900 等视窗。无横向溢出，长题干可滚动。手机定位后可展开并保留筛选，原题或外层框架隐藏时保持面板展开。 | [视窗](../test/browser/appearance.spec.ts)、[交互](../test/browser/experience.spec.ts)                             |
 | 外观和可访问性 | 系统主题和手动设置可切换，不重启模型请求。日志、答题和设置在深浅两种主题下通过 axe-core 的 WCAG A、AA 规则扫描。                                   | [外观](../test/browser/appearance.spec.ts)                                                                         |
@@ -21,15 +22,16 @@
 
 ```sh
 npm ci --ignore-scripts
-npx playwright install --only-shell chromium firefox
+npx playwright install chromium firefox
 npm run check
 npm run test:browser -- --browser=firefox
 GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.3.2 npm run check:dist
 ```
 
-`npm run check` 包含格式检查、类型检查、26 个单元测试、构建一致性检查和 Chromium 的 78 个离屏用例。Firefox 运行同一批 78 个用例。单独查看大题量测量和生成模拟界面预览可运行以下命令。
+`npm run check` 包含格式检查、类型检查、26 个单元测试、构建一致性检查和 Chromium 的 79 个离屏用例。Firefox 运行其中 78 个油猴用例。单独验证 32 秒模型响应、查看大题量测量和生成模拟界面预览可运行以下命令。
 
 ```sh
+TEST_SLOW_MODEL=1 npm run test:browser -- extension.spec.ts
 npm run test:browser -- runtime.spec.ts -g '150-question'
 PREVIEW_DIR=./test-results/previews npm run test:browser -- appearance.spec.ts
 ```
