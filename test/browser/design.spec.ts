@@ -145,6 +145,31 @@ test('the tab strip keeps its outline and gives only the current tab a grey fill
   }
 });
 
+test('a wider system font leaves the version and header controls fully visible', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  const header = page.getByRole('complementary').locator('header');
+  // Exercise the wider wordmark even on systems with narrow default fonts.
+  await header.locator('h2').evaluate((el) => (el.style.minWidth = '84px'));
+  for (const name of ['暂停', '继续']) {
+    const version = header.locator('.version');
+    await expect(version).toBeVisible();
+    expect(await version.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const fit = await header.evaluate((el) => {
+      const right =
+        el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+      return [...el.querySelectorAll('button, .icon-select')].every((item) => {
+        const box = item.getBoundingClientRect();
+        return box.width >= 24 && box.right <= right + 0.1;
+      });
+    });
+    expect(fit).toBe(true);
+    await header.getByRole('button', { name }).click();
+  }
+});
+
 test('the course overview keeps the status above the model link and the log in place', async ({
   page,
   visit,

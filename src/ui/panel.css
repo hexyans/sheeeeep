@@ -123,13 +123,25 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.version {
+  flex: none;
+}
 .mini-summary {
   margin-left: var(--gap-label);
 }
 .head-actions {
+  flex-shrink: 1;
+  min-width: 0;
   margin-left: auto;
   gap: var(--gap-label);
   font: var(--type-caption);
+}
+/* Wider system fonts can use the space around the icons without clipping the version. */
+.grip,
+.head-actions > .icon-select,
+.head-actions > .button {
+  flex-shrink: 1;
+  min-width: var(--size-small);
 }
 .head-actions .button {
   min-height: var(--size-tool);
