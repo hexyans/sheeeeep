@@ -1,5 +1,6 @@
 import { delay } from '../core/async.ts';
-import { check, type Task } from '../core/progress.ts';
+import { canClick } from '../core/dom.ts';
+import type { Task } from '../core/progress.ts';
 import { pageWindow } from '../core/runtime.ts';
 import {
   judgementAttributes,
@@ -11,7 +12,7 @@ import {
   type QuestionSources,
 } from '../questions/read.ts';
 import { answerQuestions } from '../questions/run.ts';
-import { pageAction, visible, watchPage } from './watch.ts';
+import { pageAction, watchPage } from './watch.ts';
 
 interface Item {
   root: HTMLElement;
@@ -207,17 +208,21 @@ function same(left: Item[], right: Item[]) {
   );
 }
 
-function nextButton(zhs: boolean) {
+function navigation(zhs: boolean) {
   const selector = zhs ? '.switch-btn-box > button' : '.nextDiv a, .nextDiv button';
-  return [...document.querySelectorAll<HTMLElement>(selector)].find((el) => {
-    if (!visible(el)) return false;
-    const label = (el.textContent || el.getAttribute('aria-label') || '').replace(/\s/g, '');
-    if (/提交|交卷|完成|结束|确认|上一/.test(label)) return false;
+  const controls = [...document.querySelectorAll<HTMLElement>(selector)];
+  const next = controls.find((el) => {
+    if (!canClick(el)) return false;
+    // A button inside a form submits it by default, even without a type attribute.
+    if (el instanceof HTMLButtonElement && el.form && el.type !== 'button') return false;
+    const label = [el.textContent, el.getAttribute('aria-label')].join(' ').replace(/\s/g, '');
+    if (/提交|交卷|完成|结束|确认|上一/.test(label + el.title.replace(/\s/g, ''))) return false;
     return (
       /下一[题步页]|下一个/.test(label) ||
       (!zhs && el.getAttribute('onclick')?.includes('topreview'))
     );
   });
+  return { controls, next };
 }
 
 export function watchQuestions(page: 'work' | 'exam' | 'zhs', task: Task) {
@@ -230,7 +235,8 @@ export function watchQuestions(page: 'work' | 'exam' | 'zhs', task: Task) {
       progress.log('等待题目加载，进入答题页面后会自动识别。');
       return;
     }
-    const count = await answerQuestions(document, pageWindow(), layout, child);
+    const { count, report } = await answerQuestions(document, pageWindow(), layout, child);
+    const { filled, total } = report();
     if (page === 'work') {
       progress.log('请核对答案并在作业页面手动提交。');
       return;
@@ -239,23 +245,16 @@ export function watchQuestions(page: 'work' | 'exam' | 'zhs', task: Task) {
       progress.log('自动切题已关闭，请手动切换。');
       return;
     }
-    const { filled, total } = count();
     if (filled !== total) {
       progress.log('本页有待核对的题目，已暂停切题。', 'warning');
       return;
     }
     await delay(settings.interval * 1000, signal);
-    check(child);
     if (count().filled !== total) return;
-    const next = nextButton(zhs);
+    const { next, controls } = navigation(zhs);
     if (next) {
       next.click();
-    } else if (
-      !zhs &&
-      ![...document.querySelectorAll<HTMLElement>('.nextDiv a, .nextDiv button')].some(
-        (el) => el.getClientRects().length > 0,
-      )
-    ) {
+    } else if (!zhs && !controls.some((el) => el.getClientRects().length > 0)) {
       await pageAction(pageWindow(), 'getTheNextQuestion', child, 1);
     } else {
       progress.log('未找到可用的下一题，请核对本页。');

@@ -48,16 +48,6 @@ export function watchPage<T>(
   refresh();
 }
 
-export function visible(el: HTMLElement) {
-  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-  return (
-    !el.matches(':disabled,[aria-disabled=true],.disabled,.is-disabled,[hidden]') &&
-    style?.visibility !== 'hidden' &&
-    style?.opacity !== '0' &&
-    el.getClientRects().length > 0
-  );
-}
-
 export async function pageAction(page: Window, name: string, task: Task, ...args: unknown[]) {
   check(task);
   const timer = childController(task.signal);

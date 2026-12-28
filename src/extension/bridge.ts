@@ -1,5 +1,5 @@
 import { channel, type Command } from './channel.ts';
-import type { Editor } from '../core/runtime.ts';
+import { getEditor, readEditorText } from '../core/editor.ts';
 
 const actions = [
   'noSubmit',
@@ -22,11 +22,9 @@ function execute({ path, operation, name, value }: Command) {
       (result) => result !== false,
     );
   if (!['editor', 'read', 'write'].includes(operation)) return;
-  const editor = (page as Window & { UE?: { getEditor?(name: string): Editor } }).UE?.getEditor?.(
-    name,
-  );
+  const editor = getEditor(page, name);
   if (operation === 'editor') return typeof editor?.setContent === 'function';
-  if (operation === 'read') return editor?.getContentTxt?.() ?? editor?.getPlainTxt?.();
+  if (operation === 'read' && editor) return readEditorText(editor);
   if (operation === 'write' && editor && typeof value === 'string') {
     editor.setContent(value);
     return true;

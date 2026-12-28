@@ -10,15 +10,15 @@ export interface OverviewProps {
   page: Page;
   pageTitle: string;
   enabled: boolean;
-  configured: boolean;
+  needsModel: boolean;
   open: (tab: Tab, section?: SettingsSection) => void;
 }
 
-function statusOf({ enabled, configured, totals: t, page, stage }: OverviewProps) {
+function statusOf({ enabled, needsModel, totals: t, page, stage }: OverviewProps) {
   if (!enabled) return '已暂停';
   if (t.asking) return '查询第 ' + t.asking + ' 题';
   if (t.pending) return '处理中';
-  if (!configured && (t.total || page === 'course')) return '待配置模型';
+  if (needsModel) return '待配置模型';
   if (stage) return stage.label;
   if (t.review) return t.review + ' 题需核对';
   if (t.total) return '已全部填入';
@@ -32,9 +32,8 @@ function clock(seconds: number) {
 }
 
 export function Overview(props: OverviewProps) {
-  const { pageTitle, enabled, configured, totals, open, page, stage } = props;
+  const { pageTitle, enabled, needsModel, totals, open, page, stage } = props;
   const playback = enabled && stage?.elapsed != null && stage.duration ? stage : null;
-  const needsModel = !configured && (!!totals.total || page === 'course');
   const alert = needsModel || stage?.warning || totals.review > 0;
   const openResults = totals.total > 0 && !needsModel;
   const hint =

@@ -6,6 +6,7 @@ import { Overview, type OverviewProps } from './overview.tsx';
 interface ActivityProps extends OverviewProps {
   logs: LogEntry[];
   visible: boolean;
+  autoAnswer: boolean;
   autoSubmit: boolean;
   threshold: number;
   newLayout?: string;
@@ -24,8 +25,9 @@ export function Activity(props: ActivityProps) {
     if (el && visible) el.scrollTop = follow ? el.scrollHeight : offset.current;
   }, [logs, visible, follow, alerts]);
   const notices = useMemo(
-    () => logs.filter((item) => item.level === 'warning' || item.level === 'error'),
-    [logs],
+    () =>
+      visible ? logs.filter((item) => item.level === 'warning' || item.level === 'error') : [],
+    [logs, visible],
   );
   const entries = alerts ? notices : logs;
   const lines = useMemo(
@@ -50,6 +52,7 @@ export function Activity(props: ActivityProps) {
     [visible, entries, open],
   );
   if (!visible) return null;
+  const section = props.autoAnswer ? '章节' : '答题';
   return (
     <>
       <Overview {...props} />
@@ -115,19 +118,27 @@ export function Activity(props: ActivityProps) {
             新版章节
             <Icon name="arrow" />
           </a>
-        ) : props.page === 'chapter' ? (
-          <button class="mode-label" title="查看章节设置" onClick={() => open('settings', '章节')}>
+        ) : props.page === 'chapter' || (props.page === 'course' && !props.autoAnswer) ? (
+          <button
+            class="mode-label"
+            title={'查看' + section + '设置'}
+            onClick={() => open('settings', section)}
+          >
             <Icon name="shield" />
-            {props.autoSubmit ? '自动提交 · ' + props.threshold + '%' : '手动提交'}
+            {!props.autoAnswer
+              ? '自动答题已关闭'
+              : props.autoSubmit
+                ? '自动提交 · ' + props.threshold + '%'
+                : '手动提交'}
             <Icon name="arrow" />
           </button>
         ) : (
           <span class="mode-label">
             <Icon name={props.page === 'course' ? 'plug' : 'shield'} />
             {props.page === 'course'
-              ? props.configured
-                ? '模型已配置'
-                : '模型未配置'
+              ? props.needsModel
+                ? '模型未配置'
+                : '模型已配置'
               : '需手动提交'}
           </span>
         )}

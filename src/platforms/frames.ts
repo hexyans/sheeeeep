@@ -56,8 +56,22 @@ export function isFinished(element: HTMLIFrameElement) {
   return !!element.closest('.ans-job-finished');
 }
 
+// Scanning stops at a completed wrapper. Its descendants count as present
+// only while the same documents remain attached all the way to that wrapper.
+export function taskPresent(frame: HTMLIFrameElement, tasks: Set<HTMLIFrameElement>) {
+  if (tasks.has(frame)) return true;
+  while (frame.isConnected) {
+    const parent = frame.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null;
+    if (!parent || content(parent) !== frame.ownerDocument) return false;
+    if (tasks.has(parent)) return isFinished(parent);
+    frame = parent;
+  }
+  return false;
+}
+
 export function scanFrames(page: Page) {
   const jobs: Frame[] = [];
+  const tasks = new Set<HTMLIFrameElement>();
   let loading = false;
   let blocked = false;
   let unknown = false;
@@ -68,7 +82,9 @@ export function scanFrames(page: Page) {
     const marker =
       frame.parentElement?.querySelector(':scope > .ans-job-icon') || frame.closest('.ans-job');
     const relevant = kind && (kind === 'work' || marker);
-    if (isFinished(frame)) {
+    const done = isFinished(frame);
+    if (relevant || marker || done) tasks.add(frame);
+    if (done) {
       finished++;
       return;
     }
@@ -99,7 +115,7 @@ export function scanFrames(page: Page) {
       for (const frame of document.querySelectorAll('iframe')) visit(frame);
     } else visit(page.frame);
   }
-  return { jobs, loading, blocked, unknown, finished };
+  return { jobs, loading, blocked, unknown, tasks };
 }
 
 // A nested task can navigate independently of the main chapter iframe.

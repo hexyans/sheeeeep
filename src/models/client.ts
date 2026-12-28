@@ -4,6 +4,7 @@ import type { Request } from '../core/gm.ts';
 import {
   AnswerFormatError,
   label,
+  messageText,
   parseAnswer,
   typeNames,
   type Problem,
@@ -60,7 +61,12 @@ export function createModel(request: Request) {
     if (!failures.get(settings))
       failures.set(settings, error instanceof ProviderUnavailable ? error : null);
   }
-  async function complete(input: Settings, signal: AbortSignal, problem?: Problem) {
+  async function complete(
+    input: Settings,
+    signal: AbortSignal,
+    problem?: Problem,
+    checkQuestion?: () => void,
+  ) {
     signal.throwIfAborted();
     const failure = failures.get(input);
     if (problem && failure) throw failure;
@@ -69,7 +75,9 @@ export function createModel(request: Request) {
     if (problem?.images.length && !settings.sendImages)
       throw new UserError('已关闭发送图片，请手动处理图片题。');
     const url = completionsUrl(settings.endpoint);
-    const images = problem ? await prepareImages(problem, request, signal) : [];
+    const images = problem?.images.length
+      ? await prepareImages(problem, request, signal, checkQuestion)
+      : [];
     const text = problem ? prompt(problem) : '请只回复 OK。';
     const content = images.length ? [{ type: 'text', text }, ...images] : text;
     const messages = [];
@@ -81,6 +89,7 @@ export function createModel(request: Request) {
       });
     messages.push({ role: 'user', content });
     signal.throwIfAborted();
+    if (images.length) checkQuestion?.();
     try {
       const response = await request(
         {
@@ -109,17 +118,11 @@ export function createModel(request: Request) {
       } catch {
         throw new UserError('端点没有返回有效的 JSON，请核对地址。');
       }
-      const readable =
-        typeof raw === 'string'
-          ? raw.trim()
-          : Array.isArray(raw) &&
-            raw.some(
-              (part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim(),
-            );
-      if (!readable) {
+      const answer = messageText(raw);
+      if (!answer.trim()) {
         throw new UserError('模型未返回消息，请检查是否支持 Chat Completions。');
       }
-      return raw;
+      return answer;
     } catch (error) {
       if (problem && !signal.aborted) recordFailure(input, error);
       throw error;
@@ -129,9 +132,14 @@ export function createModel(request: Request) {
     hasRequestFailure(settings: Settings) {
       return failures.has(settings);
     },
-    async answer(problem: Problem, settings: Settings, signal: AbortSignal) {
+    async answer(
+      problem: Problem,
+      settings: Settings,
+      signal: AbortSignal,
+      checkQuestion?: () => void,
+    ) {
       try {
-        const raw = await complete(settings, signal, problem);
+        const raw = await complete(settings, signal, problem, checkQuestion);
         signal.throwIfAborted();
         return parseAnswer(raw, problem, settings.similarity);
       } catch (error) {

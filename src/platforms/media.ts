@@ -2,6 +2,10 @@ import { rates } from '../core/config.ts';
 import { abortable, UserError, waitFor } from '../core/async.ts';
 import { check, type Task } from '../core/progress.ts';
 
+// play() can settle after cancellation. A newer run may already be using
+// the same element when the previous request finally starts playing.
+const activePlayers = new WeakMap<HTMLMediaElement, AbortSignal>();
+
 export async function playMedia(
   doc: Document,
   type: 'video' | 'audio',
@@ -46,17 +50,24 @@ export async function playMedia(
   const onEnd = () => {
     ended = true;
   };
+  const complete = () => {
+    if (finished()) return true;
+    if (!media.isConnected || media.error) throw new UserError(`${name}已更换或加载失败，请重试。`);
+    return ended || media.ended;
+  };
+  const pauseIfInactive = () => {
+    if (owned && !activePlayers.has(media) && !media.paused) media.pause();
+  };
   const stop = () => {
-    if (owned && !media.paused) media.pause();
+    if (activePlayers.get(media) === signal) activePlayers.delete(media);
+    pauseIfInactive();
   };
   const applyRate = () => {
     // A player may throw, clamp the value, or reset it after the setter returns.
     while (rateIndex < candidates.length) {
       const rate = candidates[rateIndex]!;
-      if (media.playbackRate === rate) {
-        attempted = false;
-        return;
-      }
+      // A reset can arrive several polling ticks after the setter succeeded.
+      if (media.playbackRate === rate) return;
       if (!attempted) {
         try {
           media.playbackRate = rate;
@@ -87,12 +98,11 @@ export async function playMedia(
   signal.addEventListener('abort', stop, { once: true });
   try {
     check(task);
+    activePlayers.set(media, signal);
     media.muted = settings.muted;
     if ('playsInline' in media) media.playsInline = true;
-    while (!ended && !media.ended && !finished()) {
+    while (!complete()) {
       check(task);
-      if (!media.isConnected || media.error)
-        throw new UserError(`${name}已更换或加载失败，请重试。`);
       if (media.currentTime !== lastTime) {
         lastTime = media.currentTime;
         lastProgress = Date.now();
@@ -106,12 +116,12 @@ export async function playMedia(
         // Don't wait indefinitely on an unresolved HTMLMediaElement.play().
         let failure = '';
         const attempt = media.play();
-        void attempt?.catch((error: unknown) => {
+        void attempt?.then(pauseIfInactive).catch((error: unknown) => {
           failure = (error as Error | undefined)?.name || 'Error';
         });
-        await waitFor(() => !media.paused || !!failure || ended || finished(), signal, 10000, 150);
+        await waitFor(() => !media.paused || !!failure || complete(), signal, 10000, 150);
         check(task);
-        if (ended || finished()) break;
+        if (complete()) break;
         if (media.paused) {
           if (failure === 'NotAllowedError') {
             if (!blocked) progress.log('浏览器限制了自动播放，请点击页面或播放器。', 'warning');

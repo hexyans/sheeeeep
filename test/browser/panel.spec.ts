@@ -246,7 +246,7 @@ test('saving automatic answers off and a custom speed persists both preferences'
   page,
   visit,
 }) => {
-  await visit({ url: urls.course });
+  await visit({ url: urls.course, settings: { apiKey: '' } });
   await openTab(page, '设置');
   const toggle = page.getByRole('switch', { name: '自动答题', exact: true });
   await expect(toggle).toBeChecked();
@@ -259,4 +259,70 @@ test('saving automatic answers off and a custom speed persists both preferences'
       page.evaluate(() => JSON.parse(String(window.harness.saved['sheeeeep:settings:v1']))),
     )
     .toMatchObject({ autoAnswer: false, rate: 1.25 });
+  await openTab(page, '日志');
+  await expect(page.locator('footer')).toContainText('自动答题已关闭');
+  await expect(page.getByRole('button', { name: '配置模型' })).toHaveCount(0);
+});
+
+test('chapter shortcut reflects disabled answers and leads to the controlling switch', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.chapter, settings: { autoAnswer: false, autoSubmit: true } });
+  const footer = page.locator('footer');
+  await expect(footer).not.toContainText('自动提交');
+  await footer.getByRole('button', { name: '自动答题已关闭' }).click();
+  const toggle = page.getByRole('switch', { name: '自动答题', exact: true });
+  await expect(toggle).toBeInViewport();
+  await toggle.check();
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await openTab(page, '日志');
+  await expect(footer).toContainText('自动提交 · 100%');
+});
+
+test('a pending save ignores duplicate submissions and preserves newer edits', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  await openTab(page, '设置');
+  const model = page.getByLabel('模型名称');
+  await model.fill('saved-model');
+  // Submit and edit before the asynchronous apply callback returns.
+  await model.evaluate((input: HTMLInputElement) => {
+    input.form!.requestSubmit();
+    input.form!.requestSubmit();
+    input.value = 'new-draft';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(model).toHaveValue('new-draft');
+  await expect(page.getByRole('status')).toContainText('未保存');
+  expect(await page.evaluate(() => window.harness.writes)).toEqual([
+    'sheeeeep:credential:v1',
+    'sheeeeep:settings:v1',
+  ]);
+  await page.getByRole('button', { name: '撤销修改' }).click();
+  await expect(model).toHaveValue('saved-model');
+});
+
+test('an invalid hidden submission threshold cannot silently lower the saved value', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course, settings: { submitThreshold: 90 } });
+  await openTab(page, '设置');
+  const threshold = page.getByLabel('提交所需填入率');
+  const toggle = page.getByRole('switch', { name: '自动提交章节作业' });
+  const save = page.getByRole('button', { name: '保存并应用' });
+  await threshold.fill('-1');
+  await toggle.uncheck();
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('设置已保存');
+  await toggle.check();
+  await expect(threshold).toHaveValue('90');
+  await threshold.fill('0');
+  await toggle.uncheck();
+  await save.click();
+  await toggle.check();
+  await expect(threshold).toHaveValue('0');
 });

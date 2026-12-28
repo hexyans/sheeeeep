@@ -140,7 +140,10 @@ export function App({ page, url }: { page: Page; url: string }) {
             totals={totals}
             page={page}
             pageTitle={pages[page]}
-            configured={!settings.autoAnswer || !!settings.apiKey}
+            needsModel={
+              settings.autoAnswer && !settings.apiKey && (page === 'course' || totals.total > 0)
+            }
+            autoAnswer={settings.autoAnswer}
             autoSubmit={settings.autoSubmit}
             threshold={settings.submitThreshold}
             visible={!minimized && tab === 'activity'}

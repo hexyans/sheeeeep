@@ -303,6 +303,69 @@ for (const tag of ['video', 'audio'] as const) {
   });
 }
 
+const delayedPlayer = chapter('', {
+  routes: {
+    '/cards': '<div class="ans-job"><iframe src="/modules/video/index.html"></iframe></div>',
+    '/modules/video/index.html': `<video id="player" preload="none" src="/fixture"></video>
+      <script>
+        let paused=true, pending=true;
+        const {events}=top.harness;
+        Object.defineProperty(player,'paused',{get:()=>paused});
+        player.play=async()=>{
+          if(pending){
+            pending=false;
+            events.push('pending');
+            await new Promise(resolve=>top.harness.release=resolve);
+          }
+          paused=false;
+          events.push('play');
+        };
+        player.pause=()=>{paused=true;events.push('pause')};
+      </script>`,
+  },
+});
+
+test('a delayed play request cannot resume playback after the user pauses', async ({
+  page,
+  visit,
+}) => {
+  await visit(delayedPlayer);
+  await expect.poll(() => events(page)).toEqual(['pending']);
+  await page.getByRole('button', { name: '暂停' }).click();
+  await page.evaluate(() => window.harness.release([]));
+  await expect.poll(() => events(page)).toEqual(['pending', 'play', 'pause']);
+});
+
+test('a delayed play request cannot pause a new run on the same player', async ({
+  page,
+  visit,
+}) => {
+  await visit(delayedPlayer);
+  await expect.poll(() => events(page)).toEqual(['pending']);
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect(page.locator('.overview')).toContainText('视频播放中');
+  await page.evaluate(() => window.harness.release([]));
+  await expect.poll(() => events(page)).toEqual(['pending', 'play', 'play']);
+});
+
+test('a detached player ending while play is pending cannot complete the chapter', async ({
+  page,
+  visit,
+}) => {
+  await visit(delayedPlayer);
+  await expect.poll(() => events(page)).toEqual(['pending']);
+  await page
+    .frameLocator('#iframe')
+    .frameLocator('iframe')
+    .locator('video')
+    .evaluate((video) => {
+      video.remove();
+      video.dispatchEvent(new Event('ended'));
+    });
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await events(page)).toEqual(['pending']);
+});
+
 test('documents and books run sequentially and each finishes once', async ({ page, visit }) => {
   await visit({
     url: urls.chapter,
@@ -356,6 +419,65 @@ test('losing the work iframe while waiting for answers never counts as completio
   await expect.poll(() => page.evaluate(() => window.harness.aborted)).toBe(1);
   await expect(page.getByRole('log')).toContainText('已停止自动跳转', { timeout: 3500 });
   expect(await events(page)).toEqual([]);
+});
+
+test('a queued task disappearing while an earlier task runs blocks navigation', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item, {
+      answers: ['hold'],
+      routes: {
+        '/cards': '<div class="ans-job"><iframe src="/api/work"></iframe></div>'.repeat(2),
+      },
+    }),
+  );
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await page
+    .frameLocator('#iframe')
+    .locator('iframe')
+    .last()
+    .evaluate((frame) => frame.remove());
+  await page.evaluate(() => window.harness.release(['B']));
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await events(page)).toEqual(['option-1', 'submit', 'confirm']);
+});
+
+test('losing a task during the final countdown cancels the chapter switch', async ({
+  page,
+  visit,
+}) => {
+  await visit(chapter(item, { settings: { autoAnswer: false } }));
+  await expect(page.locator('.overview')).toContainText('准备切换');
+  await page
+    .frameLocator('#iframe')
+    .locator('iframe')
+    .evaluate((frame) => frame.remove());
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  await expect(page.locator('.overview')).toContainText('待核对');
+  expect(await events(page)).toEqual([]);
+});
+
+test('a completed wrapper can cover its still-attached child during the countdown', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item, {
+      settings: { autoAnswer: false },
+      routes: {
+        '/cards': '<div class="ans-job"><iframe src="/wrapper"></iframe></div>',
+        '/wrapper': '<iframe src="/api/work"></iframe>',
+      },
+    }),
+  );
+  await expect(page.locator('.overview')).toContainText('准备切换');
+  await page
+    .frameLocator('#iframe')
+    .locator('.ans-job')
+    .evaluate((el) => el.classList.add('ans-job-finished'));
+  await expect.poll(() => events(page)).toEqual(['next']);
 });
 
 test('offers a correctly formed new layout link without navigating on load', async ({
@@ -483,7 +605,10 @@ test('a player that resets high speeds asynchronously settles at 1.5x', async ({
       '/modules/video/index.html': `<video id="player" preload="none" src="/fixture"></video>
       <script>
       Object.defineProperty(player,'paused',{get:()=>false});
-      player.onratechange=()=>{if(player.playbackRate>1.5)player.playbackRate=1};
+      player.onratechange=()=>{
+        if(player.playbackRate>1.5)
+          setTimeout(()=>{player.playbackRate=1}, player.playbackRate===2 ? 750 : 0);
+      };
       </script>`,
     },
   });

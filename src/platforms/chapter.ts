@@ -1,4 +1,5 @@
 import { delay, messageOf, UserError, waitFor } from '../core/async.ts';
+import { canClick } from '../core/dom.ts';
 import { pageMethod, pageWindow } from '../core/runtime.ts';
 import { check, cancelled, type Task } from '../core/progress.ts';
 import { answerQuestions, canSubmit } from '../questions/run.ts';
@@ -8,10 +9,11 @@ import {
   runInFrame,
   sameChapter,
   scanFrames,
+  taskPresent,
   type Frame,
 } from './frames.ts';
 import { playMedia } from './media.ts';
-import { pageAction, visible, watchPage } from './watch.ts';
+import { pageAction, watchPage } from './watch.ts';
 
 const submissions = new WeakSet<Document>();
 
@@ -46,8 +48,8 @@ async function work(frame: Frame, task: Task) {
     return false;
   }
   progress.setStage(null);
-  const count = await answerQuestions(doc, page, 'chapter', task);
-  const coverage = count();
+  const { count, report } = await answerQuestions(doc, page, 'chapter', task);
+  const coverage = report();
   const keepDraft = async (filled: number, reason: string) => {
     progress.log(reason, 'warning');
     if (filled && (await pageAction(page, 'noSubmit', task))) progress.log('已请求平台暂存作业。');
@@ -157,14 +159,24 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
   const processed = new WeakSet<Document>();
   let canAdvance = true;
   let lastChange = Date.now();
-  let hasJobs = false;
   let warnedUnknown = false;
+  // A queued task can disappear while a sibling is running or during the
+  // final delay. Never infer completion from a shorter list of tasks.
+  let previous = new Set<HTMLIFrameElement>();
+  const inspect = () => {
+    const scan = scanFrames(page);
+    if (canAdvance && [...previous].some((frame) => !taskPresent(frame, scan.tasks))) {
+      canAdvance = false;
+      progress.log('章节任务框已消失，无法确认完成状态。', 'warning');
+    }
+    previous = scan.tasks;
+    return scan;
+  };
   for (;;) {
     check(task);
-    const { jobs, loading, blocked, unknown, finished } = scanFrames(page);
+    const { jobs, loading, blocked, unknown, tasks } = inspect();
     const next = jobs.find((job) => !processed.has(job.doc));
     if (next) {
-      hasJobs = true;
       try {
         const success = await runInFrame(next, task, (child) => processFrame(next, child));
         if (!success) canAdvance = false;
@@ -195,7 +207,7 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
       progress.log('存在未识别的章节任务，等待平台标记完成。', 'warning');
       warnedUnknown = true;
     }
-    if (loading || blocked || unknown || (!hasJobs && !finished)) {
+    if (loading || blocked || unknown || (canAdvance && !tasks.size)) {
       if (elapsed >= 15000) {
         progress.setStage({ label: '待核对', hint: '请检查章节任务后重试', warning: true });
         progress.log(
@@ -216,6 +228,7 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
       continue;
     }
     if (!canAdvance) {
+      progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
       progress.log('本章仍有待核对的任务，已停止自动跳转。', 'warning');
       return;
     }
@@ -227,8 +240,9 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
     progress.setStage({ label: '准备切换', hint: '正在检查下一章' });
     await delay(settings.interval * 1000, signal);
     check(task);
-    const latest = scanFrames(page);
+    const latest = inspect();
     if (
+      !canAdvance ||
       latest.loading ||
       latest.blocked ||
       latest.unknown ||
@@ -238,7 +252,7 @@ async function runChapter(page: ReturnType<typeof chapterPage>, task: Task) {
     const control = document.querySelector<HTMLElement>('#prevNextFocusNext');
     const button =
       document.querySelector<HTMLElement>('.jb_btn.nextChapter, .nextChapter') ?? control;
-    if (!button || !visible(button) || (control && !visible(control))) {
+    if (!button || !canClick(button) || (control && control !== button && !canClick(control))) {
       progress.setStage({ label: '检查结束', hint: '没有可用的下一章' });
       progress.log('没有可用的下一章。');
       return;

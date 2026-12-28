@@ -47,8 +47,7 @@ export function imageDataUrl(blob: Blob, signal: AbortSignal) {
   });
 }
 
-function imageType(header: Uint8Array) {
-  const bytes = String.fromCharCode(...header);
+function imageType(bytes: string) {
   if (bytes.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
   if (bytes.startsWith('\xff\xd8\xff')) return 'image/jpeg';
   if (/^GIF8[79]a/.test(bytes)) return 'image/gif';
@@ -56,20 +55,19 @@ function imageType(header: Uint8Array) {
   throw new UserError('仅支持 PNG、JPEG、GIF 或 WebP 图片。');
 }
 
-function inlineImage(source: string) {
-  if (source.length > Math.ceil(limit / 3) * 4 + 32) throw new UserError('单张图片超过 10 MiB。');
-  const match = /^data:image\/(?:png|jpeg|gif|webp);base64,([a-z0-9+/]+=*)$/i.exec(source);
-  if (!match) throw new UserError('图片格式无效。');
-  const data = match[1]!;
+function encodedImage(data: string) {
+  if (data.length > Math.ceil(limit / 3) * 4) throw new UserError('单张图片超过 10 MiB。');
+  const remainder = data.length % 4;
+  if (
+    remainder === 1 ||
+    (remainder !== 0 && data.endsWith('=')) ||
+    !/^[a-z0-9+/]+={0,2}$/i.test(data)
+  )
+    throw new UserError('图片格式无效。');
   const size =
     Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
   if (size > limit) throw new UserError('单张图片超过 10 MiB。');
-  let header;
-  try {
-    header = Uint8Array.from(atob(data.slice(0, 16)), (char) => char.charCodeAt(0));
-  } catch {
-    throw new UserError('图片数据不完整。');
-  }
+  const header = atob(data.slice(0, 16));
   return { size, url: `data:${imageType(header)};base64,${data}` };
 }
 
@@ -85,15 +83,20 @@ async function download(url: URL, request: Request, signal: AbortSignal) {
     { method: 'GET', url: url.href, timeout: 20000, responseType: 'blob' },
     signal,
   );
-  const blob = res.response as Blob | undefined;
-  if (res.status < 200 || res.status >= 300 || !blob || typeof blob.slice !== 'function') {
-    throw new UserError(`图片下载失败（HTTP ${res.status}）。`);
+  if (res.status >= 200 && res.status < 300) {
+    if (typeof res.imageBase64 === 'string') return res.imageBase64;
+    const blob = res.response as Blob | undefined;
+    if (blob && typeof blob.size === 'number' && typeof blob.slice === 'function') return blob;
   }
-  return blob;
+  throw new UserError(`图片下载失败（HTTP ${res.status}）。`);
 }
 
 async function convertImage(source: string, origin: string, request: Request, signal: AbortSignal) {
-  if (source.startsWith('data:')) return inlineImage(source);
+  if (source.startsWith('data:')) {
+    const prefix = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.exec(source);
+    if (!prefix) throw new UserError('图片格式无效。');
+    return encodedImage(source.slice(prefix[0].length));
+  }
   const url = new URL(source);
   if (!isCourseImage(url, origin)) throw new UserError('图片来源不受支持，请手动处理。');
   const blob = await download(url, request, signal).catch((error) => {
@@ -101,18 +104,28 @@ async function convertImage(source: string, origin: string, request: Request, si
     throw new ImageRequestError(messageOf(error, '图片下载失败，请检查网络。'));
   });
   signal.throwIfAborted();
+  if (typeof blob === 'string') return encodedImage(blob);
   if (blob.size > limit) throw new UserError('单张图片超过 10 MiB。');
-  const type = imageType(new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+  const type = imageType(
+    String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer())),
+  );
   const data = await imageDataUrl(new Blob([blob], { type }), signal);
   return { url: data, size: blob.size };
 }
 
-export async function prepareImages(problem: Problem, request: Request, signal: AbortSignal) {
+export async function prepareImages(
+  problem: Problem,
+  request: Request,
+  signal: AbortSignal,
+  checkQuestion?: () => void,
+) {
   if (problem.images.length > 12) throw new UserError('单题图片超过 12 张，请手动处理。');
   let total = 0;
   const parts = [];
   for (const source of problem.images) {
     signal.throwIfAborted();
+    // The page may have changed while the previous picture was loading.
+    if (parts.length) checkQuestion?.();
     const { url, size } = await convertImage(source, problem.origin, request, signal);
     total += size;
     if (total > 2 * limit) throw new UserError('单题图片总量超过 20 MiB。');

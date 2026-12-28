@@ -36,9 +36,9 @@ async function send(
   if (!image) return { status: res.status, responseText: await res.text() };
   const blob = await readImageBlob(res);
   if (!blob) return { status: 413 };
-  // Chrome ports serialize messages as JSON.
-  const response = (await imageDataUrl(blob, signal)).split(',')[1]!;
-  return { status: res.status, response };
+  // Chrome ports use JSON. Keep the base64 payload encoded all the way to the model.
+  const imageBase64 = (await imageDataUrl(blob, signal)).split(',')[1]!;
+  return { status: res.status, imageBase64 };
 }
 
 chrome.runtime.onConnect.addListener((port) => {

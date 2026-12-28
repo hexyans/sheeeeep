@@ -64,25 +64,26 @@ export function similarity(left: string, right: string) {
   return (1 - row[a.length]! / Math.max(a.length, b.length)) * 100;
 }
 
+export function messageText(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (!Array.isArray(raw)) return '';
+  return raw
+    .map((part) => (part?.type === 'text' && typeof part.text === 'string' ? part.text : ''))
+    .join('');
+}
+
 export class AnswerFormatError extends UserError {}
 
 function readValues(raw: unknown) {
-  const text =
-    typeof raw === 'string'
-      ? raw
-      : Array.isArray(raw)
-        ? raw
-            .filter((part) => part?.type === 'text' && typeof part.text === 'string')
-            .map((part) => part.text)
-            .join('')
-        : '';
+  const text = messageText(raw).trim();
   let response;
   try {
+    // Match the closing fence directly to avoid rescanning long runs of whitespace.
     response = JSON.parse(
       text
-        .trim()
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, ''),
+        .replace(/^```(?:json)?/i, '')
+        .replace(/```$/, '')
+        .trim(),
     );
   } catch {
     throw new AnswerFormatError('模型未返回有效的 JSON 答案。');

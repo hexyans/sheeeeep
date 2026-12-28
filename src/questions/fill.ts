@@ -1,4 +1,5 @@
-import { getEditor, type Editor } from '../core/runtime.ts';
+import { getEditor } from '../core/runtime.ts';
+import { readEditorText, type Editor } from '../core/editor.ts';
 import { UserError, waitFor } from '../core/async.ts';
 import type { Answer } from './answers.ts';
 import type { Question } from './read.ts';
@@ -36,8 +37,12 @@ function editorField(el: HTMLElement, page: Window): Field | undefined {
   if (!editor?.setContent) return;
   const instance = editor;
   return {
-    read: () =>
-      instance.getContentTxt?.() ?? instance.getPlainTxt?.() ?? (el as HTMLTextAreaElement).value,
+    read() {
+      // The backing textarea can remain empty until the editor is submitted.
+      const value = readEditorText(instance);
+      if (value === undefined) throw new UserError('无法确认编辑器内容，已保留原答案。');
+      return value;
+    },
     write: (value) => {
       // UEditor expects HTML. Encode text first, including model-supplied markup.
       const safe = value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -53,7 +58,17 @@ function fieldFor(el: HTMLElement, page: Window): Field {
   const input = el as HTMLInputElement | HTMLTextAreaElement;
   const EventConstructor = el.ownerDocument.defaultView?.Event ?? Event;
   return {
-    read: () => (native ? input.value : (el.textContent ?? '')),
+    read() {
+      if (native) return input.value;
+      if (
+        el.querySelector(
+          'img,svg,math,video,audio,canvas,object,embed,iframe,[contenteditable="false"]',
+        )
+      ) {
+        throw new UserError('已有富文本内容，已保留。');
+      }
+      return el.textContent ?? '';
+    },
     write: (value) => {
       if (native) input.value = value;
       else el.textContent = value;
@@ -74,7 +89,8 @@ export function planFill(question: Question, answer: Answer, page: Window) {
     ) {
       throw new UserError('选项已变化或不可操作。');
     }
-    if (options.some((el, i) => !choices.has(i) && selected(el))) {
+    const preset = options.flatMap((el, i) => (selected(el) ? [i] : []));
+    if (preset.length && (preset.length !== choices.size || preset.some((i) => !choices.has(i)))) {
       throw new UserError('页面已选其他答案，保留原选择。');
     }
     return {
@@ -96,17 +112,21 @@ export function planFill(question: Question, answer: Answer, page: Window) {
   }
   const inputs = fields.map((el) => fieldFor(el, page));
   const normalize = (s: string) => s.replace(/\r\n/g, '\n').trim();
-  const conflict = (i: number) => {
+  const read = (i: number) => {
     const value = normalize(inputs[i]!.read());
-    return value && value !== normalize(answer.values[i]!);
+    if (value && value !== normalize(answer.values[i]!)) {
+      throw new UserError('已有手动填写的内容，已保留。');
+    }
+    return value;
   };
-  if (inputs.some((_, i) => conflict(i))) throw new UserError('已有手动填写的内容，已保留。');
+  // Check all blanks before changing any. A prior input event may update later fields.
+  inputs.forEach((_, i) => read(i));
   return {
     apply(check: () => void) {
       inputs.forEach((field, i) => {
         check();
-        if (!attached(fields[i]!) || conflict(i)) throw new UserError('输入内容已变化，请核对。');
-        if (!normalize(field.read())) field.write(answer.values[i]!);
+        if (!attached(fields[i]!)) throw new UserError('输入内容已变化，请核对。');
+        if (!read(i)) field.write(answer.values[i]!);
       });
     },
     verified: () =>

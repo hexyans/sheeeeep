@@ -12,6 +12,7 @@ const problem: Problem = {
   origin: 'https://test.edu.cn',
   blanks: 1,
 };
+const signal = new AbortController().signal;
 const png = 'iVBORw0KGgoAAAANSUhEUg==';
 
 test('a chunked response stops downloading as soon as it exceeds 10 MiB', async () => {
@@ -68,4 +69,34 @@ test('pausing during image encoding stops the reader and discards a late result'
   assert.equal(reader?.onload, null);
   assert.equal(reader?.onerror, null);
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('Chrome image responses keep their original bytes and use the detected image type', async () => {
+  const images = await prepareImages(
+    problem,
+    async () => ({ status: 200, imageBase64: png }),
+    signal,
+  );
+  assert.equal(images[0]?.image_url.url, 'data:image/png;base64,' + png);
+  await assert.rejects(
+    prepareImages(problem, async () => ({ status: 200, imageBase64: 'aGVsbG8=' }), signal),
+    /仅支持/,
+  );
+  await assert.rejects(
+    prepareImages(problem, async () => ({ status: 404, imageBase64: png }), signal),
+    /404/,
+  );
+});
+
+test('an intact image header does not excuse invalid base64 padding or a truncated tail', async () => {
+  for (const data of [png + '=', png.slice(0, -1), png.slice(0, -3)]) {
+    await assert.rejects(
+      prepareImages(
+        { ...problem, images: ['data:image/png;base64,' + data] },
+        async () => assert.fail('inline images do not require a request'),
+        signal,
+      ),
+      /图片/,
+    );
+  }
 });

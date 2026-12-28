@@ -39,6 +39,8 @@ export function SettingsPanel({
   const [draft, setDraft] = useState(settings);
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const pendingSave = useRef<{ edited: boolean } | null>(null);
   const [section, setSection] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const offset = useRef(0);
@@ -88,6 +90,7 @@ export function SettingsPanel({
 
   function edit(changes: Partial<Settings>) {
     cancel();
+    if (pendingSave.current) pendingSave.current.edited = true;
     setNotice(undefined);
     setConfirmReset(false);
     setDraft({ ...draft, ...changes });
@@ -137,6 +140,7 @@ export function SettingsPanel({
   }
 
   async function save() {
+    if (pendingSave.current) return;
     cancel();
     setConfirmReset(false);
     setShow(false);
@@ -146,8 +150,20 @@ export function SettingsPanel({
       setNotice({ text: '请检查标记的输入框及数值范围。', error: true });
       return;
     }
+    // Extension storage is asynchronous. Keep edits made while the write is pending.
+    pendingSave.current = { edited: false };
+    setSaving(true);
+    setNotice(undefined);
     try {
-      const saved = await apply(draft);
+      // Turning off answering or submission unmounts the numeric input, so native
+      // validation can no longer stop an invalid value from being clamped to 0%.
+      const threshold = draft.submitThreshold;
+      const saved = await apply(
+        Number.isInteger(threshold) && threshold >= 0 && threshold <= 100
+          ? draft
+          : { ...draft, submitThreshold: settings.submitThreshold },
+      );
+      if (pendingSave.current.edited) return;
       setDraft(saved);
       setNotice({
         text:
@@ -156,7 +172,12 @@ export function SettingsPanel({
             : '设置已保存，未配置 API Key，暂不答题。',
       });
     } catch (error) {
-      report(error, '无法保存，请检查存储权限。');
+      if (pendingSave.current.edited)
+        setNotice({ text: '上次保存失败，请重新保存。', error: true });
+      else report(error, '无法保存，请检查存储权限。');
+    } finally {
+      pendingSave.current = null;
+      setSaving(false);
     }
   }
 
@@ -233,7 +254,7 @@ export function SettingsPanel({
           <h3>
             <Icon name="plug" />
             模型服务
-            <button type="button" class="link" onClick={testing ? cancel : test}>
+            <button type="button" class="link" disabled={saving} onClick={testing ? cancel : test}>
               {testing ? '取消测试' : '测试连接'}
             </button>
           </h3>
@@ -412,9 +433,11 @@ export function SettingsPanel({
           role="status"
           class={notice?.error ? 'error' : notice ? 'success' : ''}
         >
-          {testing
-            ? '正在测试连接…'
-            : notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
+          {saving
+            ? '正在保存…'
+            : testing
+              ? '正在测试连接…'
+              : notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
         </div>
         {dirty && (
           <button
@@ -431,7 +454,7 @@ export function SettingsPanel({
             <span>撤销</span>
           </button>
         )}
-        <button type="submit" class="primary">
+        <button type="submit" class="primary" disabled={saving}>
           <Icon name="check" />
           保存并应用
         </button>

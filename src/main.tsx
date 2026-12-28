@@ -5,7 +5,7 @@ import { App } from './ui/app.tsx';
 const css = __STYLE__;
 
 function start() {
-  if (window.top !== window.self || !document.body) return;
+  if (window.top !== window.self) return;
   const id = `${__NAME__}-root`;
   if (document.getElementById(id)) return;
   let activeUrl = '';
@@ -21,9 +21,12 @@ function start() {
   function refresh() {
     if (activeUrl === location.href && (!host || host.isConnected)) return;
     unmount();
+    // A route transition may temporarily remove the body. Retry on the next tick.
+    if (!document.body) return;
     activeUrl = location.href;
     const page = identifyPage(new URL(activeUrl));
-    if (!page || !document.body) return;
+    // Two injections can both start on a route that doesn't mount a panel.
+    if (!page || document.getElementById(id)) return;
     host = document.createElement('div');
     host.id = id;
     const shadow = host.attachShadow({ mode: 'closed' });

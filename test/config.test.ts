@@ -125,6 +125,20 @@ test('isolates credentials and never reattaches a key to a changed endpoint', ()
   assert.equal(loadConfig(storage).settings.apiKey, '');
 });
 
+test('missing or corrupt endpoint records cannot restore a key for the default provider', () => {
+  const storage = memory();
+  storage.set('config', { enabled: true });
+  storage.set('llmApiKey', 'legacy-key');
+  assert.equal(loadConfig(storage).settings.apiKey, '');
+  for (const prefix of ['hexcourse', 'sheeeeep']) {
+    storage.set(prefix + ':credential:v1', { endpoint: defaults.endpoint, apiKey: 'old-key' });
+    for (const broken of ['{', {}, { endpoint: 42 }]) {
+      storage.set(prefix + ':settings:v1', broken);
+      assert.equal(loadConfig(storage).settings.apiKey, '');
+    }
+  }
+});
+
 test('recovers malformed or out-of-range settings without importing embedded credentials', () => {
   const storage = memory();
   storage.set('config', {

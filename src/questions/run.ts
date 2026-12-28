@@ -91,15 +91,15 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           if (!root.isConnected || root.ownerDocument !== doc)
             throw new UserError('页面已切换，已停止填写。');
         };
-        const sameQuestion = () => {
+        const currentQuestion = () => {
           const latest = readQuestion(root, layout, reader);
-          return !latest.issue && sameProblem(latest.problem, problem);
+          if (!latest.issue && sameProblem(latest.problem, problem)) return latest;
         };
         const ensureSameQuestion = () => {
           ensureCurrent();
-          if (!sameQuestion()) {
-            throw new UserError('题目内容已变化，已跳过。');
-          }
+          const latest = currentQuestion();
+          if (!latest) throw new UserError('题目内容已变化，已跳过。');
+          return latest;
         };
         const previous = saved.get(root);
         let answer: Answer;
@@ -110,17 +110,18 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           ensureSameQuestion();
           progress.mark(id, 'asking');
           requested = true;
-          answer = await model.answer(problem, settings, signal);
+          answer = await model.answer(problem, settings, signal, ensureSameQuestion);
         }
         // A missing suggestion can be allowed by a partial threshold. Once
         // suggested, an answer must remain verified through confirmation.
         suggested++;
-        ensureSameQuestion();
+        // A re-render can preserve the prompt while replacing selected controls.
+        const latest = ensureSameQuestion();
         suggestion = answer.values.join('、');
-        const confirmed = await fillQuestion(question, answer, page, signal, ensureCurrent);
+        const confirmed = await fillQuestion(latest, answer, page, signal, ensureCurrent);
         ensureCurrent();
         saved.set(root, { problem, answer });
-        verified.set(id, () => sameQuestion() && confirmed());
+        verified.set(id, () => !!currentQuestion() && confirmed());
         progress.mark(id, 'filled', suggestion);
       } catch (error) {
         check(task);
@@ -137,7 +138,6 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
         }
       }
     }
-    check(task);
     const count = (): Coverage => {
       check(task);
       const currentRoots = roots(doc, layout);
@@ -165,12 +165,19 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           : undefined;
       return { filled, total: questions.length, blocker };
     };
-    const { filled, total } = count();
-    progress.log(
-      `已确认填入 ${filled} / ${total} 道题。`,
-      filled === total ? 'success' : 'warning',
-    );
-    return count;
+    // Let the caller report and act on one live count, then recheck after each delay.
+    return {
+      count,
+      report() {
+        const coverage = count();
+        const { filled, total } = coverage;
+        progress.log(
+          `已确认填入 ${filled} / ${total} 道题。`,
+          filled === total ? 'success' : 'warning',
+        );
+        return coverage;
+      },
+    };
   } finally {
     if (!signal.aborted) progress.stopPending();
   }

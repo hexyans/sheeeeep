@@ -1,5 +1,5 @@
 import { UserError } from '../core/async.ts';
-import { request, storage } from '../core/runtime.ts';
+import { readCache, request, storage } from '../core/runtime.ts';
 import { tableUrl } from '../core/routes.ts';
 const key = 'fontTable';
 type Table = Record<string, number>;
@@ -19,7 +19,9 @@ function readTable(text: unknown): Table | undefined {
 
 async function getTable(signal: AbortSignal) {
   if (cache) return cache;
-  cache = readTable(storage.get(key));
+  const stored = await readCache(key);
+  signal.throwIfAborted();
+  cache = readTable(stored);
   if (cache) return cache;
   const response = await request({ method: 'GET', url: tableUrl, timeout: 20000 }, signal);
   signal.throwIfAborted();

@@ -5,6 +5,7 @@ export interface HttpResponse {
   status: number;
   responseText?: string;
   response?: unknown;
+  imageBase64?: string;
   finalUrl?: string;
 }
 

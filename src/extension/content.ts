@@ -1,19 +1,41 @@
 import { abortable, UserError } from '../core/async.ts';
-import { saveSettings, type Settings, type StorageAdapter } from '../core/config.ts';
+import {
+  configStorageKeys,
+  saveSettings,
+  type Settings,
+  type StorageAdapter,
+} from '../core/config.ts';
 import type { Request, HttpResponse } from '../core/gm.ts';
-import type { Editor } from '../core/runtime.ts';
+import type { Editor } from '../core/editor.ts';
 import { callPage, runAction } from './channel.ts';
 
 let cache: Record<string, unknown> | undefined;
 export async function prepareStorage() {
+  const current: Record<string, unknown> = {};
+  let changed: typeof chrome.storage.local.onChanged | undefined;
+  const update = (changes: Record<string, chrome.storage.StorageChange>) => {
+    for (const [key, change] of Object.entries(changes)) {
+      if (configStorageKeys.includes(key)) current[key] = change.newValue;
+    }
+  };
   try {
-    cache = await chrome.storage.local.get(null);
-    chrome.storage.local.onChanged.addListener((changes) => {
-      for (const [key, change] of Object.entries(changes)) cache![key] = change.newValue;
-    });
+    changed = chrome.storage.local.onChanged;
+    changed.addListener(update);
+    const initial = await chrome.storage.local.get(configStorageKeys);
+    // A change (including deletion) during the read supersedes the snapshot.
+    for (const [key, value] of Object.entries(initial)) {
+      if (!Object.hasOwn(current, key)) current[key] = value;
+    }
+    cache = current;
   } catch {
     // Let initialConfig show the storage warning and start paused.
+    changed?.removeListener(update);
   }
+}
+
+// The font table can be several MiB. Only pages using it need this value.
+export async function readCache(key: string) {
+  return (await chrome.storage.local.get(key))[key];
 }
 
 export const storage: StorageAdapter = {
@@ -23,7 +45,7 @@ export const storage: StorageAdapter = {
   },
   async set(key, value) {
     await chrome.storage.local.set({ [key]: value });
-    if (cache) cache[key] = value;
+    if (cache && configStorageKeys.includes(key)) cache[key] = value;
   },
 };
 
@@ -57,19 +79,7 @@ export const request: Request = (options, signal) =>
       void chrome.runtime.lastError;
       fail();
     };
-    const receive = (response: HttpResponse | null) => {
-      if (!response) return fail();
-      try {
-        if (typeof response.response === 'string') {
-          response.response = new Blob([
-            Uint8Array.from(atob(response.response), (c) => c.charCodeAt(0)),
-          ]);
-        }
-      } catch {
-        return fail();
-      }
-      resolve(response);
-    };
+    const receive = (response: HttpResponse | null) => (response ? resolve(response) : fail());
     const timeout = setTimeout(
       () => reject(new UserError('请求超时，请稍后重试。')),
       options.timeout,

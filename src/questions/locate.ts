@@ -1,14 +1,5 @@
+import { isVisible } from '../core/dom.ts';
 import { questionVersion, type Layout } from './read.ts';
-
-function shown(el: Element) {
-  if (!el.isConnected || el.closest('[hidden],[aria-hidden="true"]') || !el.getClientRects().length)
-    return false;
-  // visibility:hidden still has layout boxes. Check opacity on ancestors where supported.
-  if (el.checkVisibility)
-    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-  return style?.visibility === 'visible' && style.opacity !== '0';
-}
 
 // A result can outlive the frame or a question reused in a single-page app.
 // Keep only a weak reference to the original node, never a page controller.
@@ -18,13 +9,13 @@ export function locatorFor(root: HTMLElement, layout: Layout) {
   return () => {
     try {
       const el = ref.deref();
-      if (!el || !shown(el) || questionVersion(el, layout) !== version) return null;
+      if (!el || !isVisible(el) || questionVersion(el, layout) !== version) return null;
       // The userscript's window can be a wrapper around the page's window.
       let doc = el.ownerDocument;
       const parents: Element[] = [];
       while (doc !== document) {
         const frame: Element | null | undefined = doc.defaultView?.frameElement;
-        if (!frame || !shown(frame)) return null;
+        if (!frame || !isVisible(frame)) return null;
         parents.push(frame);
         doc = frame.ownerDocument;
       }

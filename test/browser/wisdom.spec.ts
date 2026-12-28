@@ -88,7 +88,7 @@ test('a changed document base invalidates relative picture URLs before a reply',
         window.GM_xmlhttpRequest = options => {
           if (options.method !== 'GET') return post(options);
           harness.events.push(new URL(options.url).pathname);
-          options.onload({status: 200, response: new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUg=='), c => c.charCodeAt(0))])});
+          options.onload({status: 200, imageBase64: 'iVBORw0KGgoAAAANSUhEUg=='});
         };
       </script>`,
     answers: ['hold', ['C']],

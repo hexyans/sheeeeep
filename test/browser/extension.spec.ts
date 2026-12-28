@@ -17,10 +17,15 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
   let calls = 0;
   let cancelled = 0;
   const credentials: string[] = [];
+  let firstBody = '';
+  const image =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
   const server = createServer(async (req, res) => {
     calls++;
     credentials.push(req.headers.authorization ?? '');
-    req.resume();
+    if (calls === 1) {
+      for await (const part of req.setEncoding('utf8')) firstBody += part;
+    } else req.resume();
     // Hold later responses until the content script closes its worker port.
     if (calls > 2) {
       res.once('close', () => {
@@ -54,7 +59,7 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
           ? '课程'
           : url.href === urls.exam
             ? `
-      <div class="questionLi"><h3>【简答题】问题</h3><textarea name="edit"></textarea></div>
+      <div class="questionLi"><h3>【简答题】问题<img data-src="/question.png"></h3><textarea name="edit"></textarea></div>
       <script>
       window.UE={getEditor:()=>({setContent:s=>document.body.dataset.answer=s,getContentTxt:()=>document.body.dataset.answer||''})};
       window.getTheNextQuestion=async n=>{document.body.dataset.next=n};
@@ -98,11 +103,28 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
         ),
       )
       .toEqual(JSON.stringify({ endpoint, apiKey: 'test-only' }));
+    // Keep image traffic local while exercising the worker and the real JSON port.
+    await worker.evaluate(
+      ({ image, endpoint }) => {
+        const original = globalThis.fetch;
+        globalThis.fetch = async (input, init) => {
+          const url = String(input);
+          if (url === 'https://exam.chaoxing.com/question.png')
+            return new Response(Uint8Array.from(atob(image), (c) => c.charCodeAt(0)));
+          if (url === endpoint + '/chat/completions') return original(input, init);
+          throw new Error('Unexpected request');
+        };
+      },
+      { image, endpoint },
+    );
     await page.goto(urls.exam);
     await expect(page.locator('body')).toHaveAttribute('data-answer', '示例', {
       timeout: process.env.TEST_SLOW_MODEL ? 40000 : 4500,
     });
     await expect(page.locator('body')).toHaveAttribute('data-next', '1');
+    expect(JSON.parse(firstBody).messages[1].content[1].image_url.url).toBe(
+      'data:image/png;base64,' + image,
+    );
     await page.goto(urls.chapter);
     await expect.poll(() => page.evaluate(() => window.harness.events)).toContain('draft');
     expect(credentials).toEqual(['Bearer test-only', 'Bearer test-only']);

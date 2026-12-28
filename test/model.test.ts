@@ -25,6 +25,7 @@ test('parses JSON, fenced and segmented text with exact English option matching'
   for (const raw of [
     '["Blue"]',
     '```json\n{"answers":["B"]}\n```',
+    '```json\u00a0[' + ' '.repeat(20_000) + '"B"]\u00a0```',
     [
       { type: 'text', text: '["答' },
       { type: 'text', text: '案：Ｂ"]' },

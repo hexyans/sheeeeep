@@ -7,3 +7,11 @@ export function isVisible(el: Element) {
   const style = el.ownerDocument.defaultView?.getComputedStyle(el);
   return style?.visibility === 'visible' && style.opacity !== '0';
 }
+
+export function canClick(el: HTMLElement) {
+  return (
+    !el.matches(':disabled,.disabled,.is-disabled') &&
+    !el.closest('[inert],[aria-disabled="true"]') &&
+    isVisible(el)
+  );
+}

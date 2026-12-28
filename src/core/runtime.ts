@@ -3,18 +3,10 @@
 import { storage } from './gm.ts';
 import { saveSettings, type Settings } from './config.ts';
 export { request, storage, pageWindow } from './gm.ts';
+export { getEditor } from './editor.ts';
 export const prepareStorage: (() => Promise<void>) | undefined = undefined;
+export const readCache = storage.get;
 export const persist = (draft: Settings) => saveSettings(storage, draft);
-
-export interface Editor {
-  setContent(value: string): void;
-  getContentTxt?(): string | undefined;
-  getPlainTxt?(): string;
-}
-
-export function getEditor(page: Window, name: string) {
-  return (page as Window & { UE?: { getEditor?(name: string): Editor } }).UE?.getEditor?.(name);
-}
 
 export function pageMethod(page: Window, name: string, _signal: AbortSignal) {
   return Reflect.get(page, name);

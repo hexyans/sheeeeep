@@ -1,4 +1,101 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, calls, choice, events, openTab, urls, chapter } from './fixture.ts';
+
+test('an editor reporting non-text content cannot be overwritten by an empty text read', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    html: `<div class="questionLi"><h3>【简答题】我的图</h3><textarea name="edit"></textarea></div>
+      <script>
+        window.UE={getEditor:()=>({
+          getContentTxt:()=>'',
+          hasContents:()=>true,
+          setContent:()=>harness.events.push('overwritten')
+        })};
+      </script>`,
+    answers: [['新内容']],
+  });
+  await openTab(page, '答题');
+  await expect(page.locator('.result .review')).toHaveCount(1);
+  expect(await events(page)).toEqual([]);
+});
+
+test('a short-lived route change during a reply does not strand the restored task', async ({
+  page,
+  visit,
+}) => {
+  await visit({ html: choice('切回原页面'), answers: ['hold', ['B']] });
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await page.evaluate(async () => {
+    const original = location.href;
+    history.replaceState({}, '', '/dashboard');
+    window.harness.release(['A']);
+    // Drain the response before restoring the route, all within one polling interval.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    history.replaceState({}, '', original);
+  });
+  await expect.poll(() => events(page)).toEqual(['option-1']);
+  expect(await calls(page)).toHaveLength(2);
+});
+
+for (const count of [1, 2]) {
+  test(
+    'a replaced picture question stops before the next request with ' + count + ' image(s)',
+    async ({ page, visit }) => {
+      await visit({
+        html:
+          choice('原题<img data-src="/1.png">' + (count === 2 ? '<img data-src="/2.png">' : '')) +
+          `<script>
+        const original = window.GM_xmlhttpRequest;
+        window.GM_xmlhttpRequest = options => {
+          if (options.method !== 'GET') return original(options);
+          harness.events.push(new URL(options.url).pathname);
+          document.querySelector('h3').textContent = '替换题目';
+          options.onload({status:200, response:new Blob([new Uint8Array([137,80,78,71,13,10,26,10])])});
+        };
+        </script>`,
+      });
+      await expect(page.getByRole('log')).toContainText('已确认填入 1 / 1');
+      const sent = await calls(page);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.data).toContain('替换题目');
+      expect(await events(page)).toEqual(['/1.png', 'option-0']);
+    },
+  );
+}
+
+test('duplicate injections on a dormant route start only one task on SPA navigation', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: 'https://mooc.chaoxing.com/mycourse/stu',
+    html: choice('同一题'),
+    answers: ['hold', 'hold'],
+  });
+  await page.addScriptTag({ content: readFileSync('sheeeeep.user.js', 'utf8') });
+  await page.evaluate((url) => {
+    history.pushState({}, '', url);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, urls.work);
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await expect(page.locator('#sheeeeep-root')).toHaveCount(1);
+});
+
+test('the panel recovers when navigation briefly removes the document body', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course });
+  await page.evaluate(() => {
+    const body = document.body;
+    body.remove();
+    dispatchEvent(new PopStateEvent('popstate'));
+    document.documentElement.append(body);
+  });
+  await expect(page.getByRole('complementary')).toBeVisible();
+});
 
 test('unrelated activity does not rescan a 150-question document or render the hidden list', async ({
   page,

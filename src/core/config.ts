@@ -48,7 +48,15 @@ const keys = {
   enabled: 'sheeeeep:enabled',
   panel: 'sheeeeep:panel',
   theme: 'sheeeeep:theme',
+  previewSettings: 'hexcourse:settings:v1',
+  previewCredential: 'hexcourse:credential:v1',
+  previewPanel: 'hexcourse:panel',
+  previewEnabled: 'hexcourse:enabled',
+  legacyConfig: 'config',
+  legacyGlobal: 'globalConfig',
+  legacyKey: 'llmApiKey',
 };
+export const configStorageKeys = Object.values(keys);
 
 export type Theme = 'auto' | 'light' | 'dark';
 export function loadTheme(storage: StorageAdapter): Theme {
@@ -195,22 +203,26 @@ export function validateSettings(input: Settings): Settings {
 }
 
 export function loadConfig(storage: StorageAdapter) {
-  let legacy = parse(storage.get('config'));
-  if (!Object.keys(legacy).length) legacy = parse(storage.get('globalConfig'));
+  let legacy = parse(storage.get(keys.legacyConfig));
+  if (!Object.keys(legacy).length) legacy = parse(storage.get(keys.legacyGlobal));
   // The unpublished hexcourse preview used a different prefix. Read its
   // credential only with its own settings, never after an explicit save.
   const saved = storage.get(keys.settings);
-  const current = saved ?? storage.get('hexcourse:settings:v1');
-  const settings = readSettings(current == null ? legacySettings(legacy) : parse(current));
-  const credential = parse(
-    storage.get(saved == null ? 'hexcourse:credential:v1' : keys.credential),
-  );
-  if (current == null && Object.keys(legacy).length) {
-    settings.apiKey = str(storage.get('llmApiKey'), '');
-  } else if (current != null && credential.endpoint === settings.endpoint) {
-    settings.apiKey = str(credential.apiKey, '');
+  const current = saved ?? storage.get(keys.previewSettings);
+  const source = current == null ? legacySettings(legacy) : parse(current);
+  const settings = readSettings(source);
+  // A fallback endpoint from missing or corrupt preferences cannot authorize a saved key.
+  if (str(source.endpoint, '')) {
+    if (current == null) {
+      settings.apiKey = str(storage.get(keys.legacyKey), '');
+    } else {
+      const credential = parse(
+        storage.get(saved == null ? keys.previewCredential : keys.credential),
+      );
+      if (credential.endpoint === settings.endpoint) settings.apiKey = str(credential.apiKey, '');
+    }
   }
-  const view = parse(storage.get(keys.panel) ?? storage.get('hexcourse:panel'));
+  const view = parse(storage.get(keys.panel) ?? storage.get(keys.previewPanel));
   const position = Object.keys(view).length ? view : record(legacy.position);
   const panel: PanelState = {
     x: coordinate(position.x),
@@ -218,7 +230,7 @@ export function loadConfig(storage: StorageAdapter) {
     minimized: bool(view.minimized, bool(legacy.isMinus, false)),
   };
   const enabled = bool(
-    storage.get(keys.enabled) ?? storage.get('hexcourse:enabled'),
+    storage.get(keys.enabled) ?? storage.get(keys.previewEnabled),
     bool(legacy.enabled, true),
   );
   return { settings, panel, enabled };

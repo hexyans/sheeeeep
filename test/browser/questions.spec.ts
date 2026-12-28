@@ -53,18 +53,68 @@ test('does not toggle a matching answer or overwrite another selected value', as
   page,
 }) => {
   const preset = choice('已作答').replace('aria-checked="false"', 'aria-checked="true"');
+  const multi = choice('多选已作答', 'work', true).replace(
+    'aria-checked="false"',
+    'aria-checked="true"',
+  );
   await visit({
     html:
-      preset + preset + `<div class="questionLi"><h3>简答</h3><textarea>已填写</textarea></div>`,
-    answers: [['A'], ['C'], ['其他']],
+      preset +
+      preset +
+      multi +
+      `<div class="questionLi"><h3>简答</h3><textarea>已填写</textarea></div>`,
+    answers: [['A'], ['C'], ['A', 'B'], ['其他']],
   });
   await openTab(page, '答题');
-  await expect(page.locator('.result .review')).toHaveCount(2);
+  await expect(page.locator('.result .review')).toHaveCount(3);
   await expect(page.locator('.result .filled')).toHaveCount(1);
   expect(await events(page)).toEqual([]);
   await expect(page.locator('.questionLi textarea')).toHaveValue('已填写');
   await page.getByLabel('只看需核对').check();
-  await expect(page.locator('.result')).toHaveCount(2);
+  await expect(page.locator('.result')).toHaveCount(3);
+});
+
+test('preserves a manual selection made on a replacement control during a request', async ({
+  visit,
+  page,
+}) => {
+  await visit({
+    html: `<div class="questionLi"><h3>单选题</h3>
+      <label class="answerBg"><input type="radio" name="q">甲</label>
+      <label class="answerBg"><input type="radio" name="q">乙</label></div>`,
+    answers: ['hold'],
+  });
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await page
+    .locator('.answerBg')
+    .last()
+    .evaluate((option) => {
+      const replacement = option.cloneNode(true) as Element;
+      option.replaceWith(replacement);
+      replacement.querySelector('input')!.checked = true;
+      window.harness.release(['A']);
+    });
+  await openTab(page, '答题');
+  await expect(page.locator('.answer')).toContainText('保留原选择');
+  await expect(page.locator('input[name=q]').last()).toBeChecked();
+  expect(await calls(page)).toHaveLength(1);
+});
+
+test('preserves image-only rich text and leaves unreadable editors untouched', async ({
+  visit,
+  page,
+}) => {
+  await visit({
+    html: `<div class="questionLi"><h3>作图</h3>
+        <div contenteditable="true"><img alt="我的图"></div></div>
+      <div class="questionLi"><h3>简答</h3><textarea name="edit"></textarea></div>
+      <script>window.UE={getEditor:()=>({setContent:s=>harness.events.push(s)})}</script>`,
+    answers: [['作图答案'], ['简答答案']],
+  });
+  await openTab(page, '答题');
+  await expect(page.locator('.result .review')).toHaveCount(2);
+  await expect(page.getByAltText('我的图')).toHaveCount(1);
+  expect(await events(page)).toEqual([]);
 });
 
 test('pause aborts an in-flight request and a late result never clicks', async ({
