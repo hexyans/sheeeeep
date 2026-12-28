@@ -1,0 +1,157 @@
+/* The panel is the design system root, even on pages with their own theme and rem scale. */
+.panel {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui,
+    sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --type-brand: var(--weight-strong) 16px/1.25 var(--font-sans);
+  --type-title: var(--weight-strong) 15px/1.6 var(--font-sans);
+  --type-heading: var(--weight-strong) 14px/calc(20 / 14) var(--font-sans);
+  --type-body: var(--weight-normal) 13px/calc(20 / 13) var(--font-sans);
+  --type-caption: var(--weight-normal) 12px/calc(20 / 12) var(--font-sans);
+  --type-label: var(--weight-medium) 12px/calc(20 / 12) var(--font-sans);
+  --type-meta: var(--weight-normal) 11px/calc(16 / 11) var(--font-mono);
+  --type-index: var(--weight-normal) 11px/calc(20 / 11) var(--font-mono);
+  --tracking-brand: -0.025em;
+  --measure: 40ic;
+
+  color-scheme: light;
+  --ink: #192237;
+  --dim: #48556b;
+  --sub: #606e84;
+  --paper: #fff;
+  --surface: #fff;
+  --wash: #eff2f7;
+  --line: #e2e7ef;
+  --border: #cbd2df;
+  --accent: #2d56cc;
+  --accent-hover: #2044ae;
+  --on-accent: #fff;
+  --active: #e8efff;
+  --positive: #127457;
+  --setup-ink: #6c7685;
+  --warn: #924b09;
+  --red: #b4313e;
+  --switch-off: #778398;
+  --switch-thumb: #fff;
+  --shadow-panel: 0 12px 36px -8px #15264a26, 0 2px 8px #15264a0d;
+  --shadow-control: 0 1px 4px #10203e1f, 0 0 0 1px #14234408;
+  --tab-text: #575757;
+  --tab-ink: #232323;
+  --tab-selected: #f4f4f4;
+  --tab-border: #0000000c;
+  --shadow-tabs: 0 1px 2px #00000009, 0 2px 8px #00000006;
+
+  /* Use inset strokes so outlines never add a pixel to a nested box. */
+  --stroke: 1px;
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+  --disabled-opacity: 0.52;
+  --transition: 140ms ease;
+  /* Keep the position tokens in px so the drag handler can read them directly. */
+  --viewport-inset: var(--space-2);
+  --dock-right: var(--space-6);
+  --dock-top: 76px;
+  --move-step: var(--space-3);
+  --panel-width: 288px;
+  --panel-height: 536px;
+  --panel-height-min: 456px;
+  --activity-height: 440px;
+  --mini-width: 240px;
+  --panel-inset: var(--space-3);
+  --control-inset: var(--space-1);
+  --text-inset: calc(var(--panel-inset) + var(--control-inset));
+  --gap-label: var(--space-1);
+  --gap-row: var(--space-2);
+  --gap-section: var(--space-5);
+  --overview-inset: var(--text-inset);
+  --log-inset: var(--gap-row);
+  --log-gap: var(--gap-row);
+  --size-icon: var(--space-4);
+  --size-icon-inline: 13px;
+  --size-icon-action: 14px;
+  --size-icon-window: 18px;
+  --size-icon-empty: 22px;
+  --size-small: var(--space-6);
+  --size-tool: calc(7 * var(--space-1));
+  --size-button: calc(8 * var(--space-1));
+  --size-field: calc(var(--size-tool) + 2 * var(--control-inset));
+  --size-switch: calc(10 * var(--space-1));
+  --size-number: calc(20 * var(--space-1));
+  --size-result: calc(var(--space-5) + var(--gap-label) + var(--size-small));
+  --size-dot: 6px;
+  --size-track: var(--space-1);
+
+  /* One centre for the shell, its inset surface and the nested control. */
+  --radius-control: var(--space-2);
+  --radius-surface: calc(var(--radius-control) + var(--control-inset));
+  --radius-panel: calc(var(--radius-surface) + var(--panel-inset));
+  --radius-badge: max(0px, calc(var(--radius-control) - var(--control-inset)));
+  --radius-round: 50%;
+  --corner: superellipse(1.4);
+}
+
+.panel[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #f1f4fa;
+  --dim: #c1c9d8;
+  --sub: #a2afc5;
+  --paper: #191d26;
+  --surface: #303745;
+  --wash: #252b37;
+  --line: #363e4d;
+  --border: #4b5569;
+  --accent: #a2beff;
+  --accent-hover: #bfd2ff;
+  --on-accent: #112653;
+  --active: #283c65;
+  --positive: #7bd9b9;
+  --setup-ink: var(--sub);
+  --warn: #ffc07b;
+  --red: #ffa0ae;
+  --switch-off: #707e95;
+  --shadow-panel: 0 12px 36px -8px #0008, 0 2px 8px #0003;
+  --shadow-control: 0 1px 4px #0003, 0 0 0 1px #ffffff0a;
+  --tab-text: var(--dim);
+  --tab-ink: var(--ink);
+  --tab-selected: var(--surface);
+  --tab-border: var(--line);
+  --shadow-tabs: 0 1px 2px #0002, 0 2px 8px #0001;
+}
+
+@media (max-width: 335px), (max-height: 405px) {
+  .panel {
+    --panel-inset: var(--space-2);
+    --gap-section: var(--space-4);
+  }
+}
+
+.panel.minimized {
+  --panel-inset: var(--space-2);
+  --size-tool: var(--size-small);
+}
+
+@media (max-height: 405px) {
+  .panel {
+    --overview-inset: var(--gap-row);
+    --size-tool: var(--size-small);
+    --size-button: calc(var(--size-tool) + var(--space-1));
+  }
+}
+
+@media (max-height: 300px) {
+  .panel:not(.minimized) {
+    --panel-inset: var(--space-1);
+    --size-button: var(--size-tool);
+  }
+}

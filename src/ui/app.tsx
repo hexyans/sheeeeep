@@ -3,7 +3,7 @@ import type { Theme } from '../core/config.ts';
 import { pages, type Page } from '../core/routes.ts';
 import { Activity } from './activity.tsx';
 import { Answers } from './answers.tsx';
-import { Icon } from './icons.tsx';
+import { BrandMark, Button, IconButton, Select } from './components.tsx';
 import { useSession } from './session.ts';
 import { SettingsPanel, type SettingsSection } from './settings.tsx';
 
@@ -36,16 +36,17 @@ export function App({ page, url }: { page: Page; url: string }) {
   return (
     <aside
       ref={ref}
+      lang="zh-CN"
       class={'panel ' + (minimized ? 'minimized' : tab)}
-      data-fit={tab === 'activity' || (tab === 'answers' && totals.total < 4) ? '' : undefined}
+      data-fit={tab === 'answers' && totals.total < 4 ? '' : undefined}
       aria-label={__NAME__}
       data-theme={resolvedTheme}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
     >
       <header {...header}>
-        <button
-          type="button"
+        <Button
+          variant="icon"
           class="grip"
           aria-label="移动面板"
           title="拖动或用方向键移动，双击或按 Home 复位"
@@ -55,8 +56,8 @@ export function App({ page, url }: { page: Page; url: string }) {
           }}
           onDblClick={session.reset}
         >
-          <Icon name="grip" />
-        </button>
+          <BrandMark />
+        </Button>
         <h2>{__NAME__}</h2>
         {minimized ? (
           <span class="mini-summary">{totals.total ? totals.filled + '/' + totals.total : ''}</span>
@@ -65,40 +66,41 @@ export function App({ page, url }: { page: Page; url: string }) {
         )}
         <div class="head-actions">
           {!minimized && (
-            <label class="theme-control" title={'外观模式 · ' + modes[theme]}>
-              <Icon name={theme === 'auto' ? 'auto' : theme === 'light' ? 'sun' : 'moon'} />
-              <select
-                aria-label="外观模式"
-                value={theme}
-                onChange={(e) => session.changeTheme(e.currentTarget.value as Theme)}
-              >
-                {Object.entries(modes).map(([value, title]) => (
-                  <option key={value} value={value}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              icon={theme === 'auto' ? 'auto' : theme === 'light' ? 'sun' : 'moon'}
+              title={'外观模式 · ' + modes[theme]}
+              aria-label="外观模式"
+              value={theme}
+              onChange={(e) => session.changeTheme(e.currentTarget.value as Theme)}
+            >
+              {Object.entries(modes).map(([value, title]) => (
+                <option key={value} value={value}>
+                  {title}
+                </option>
+              ))}
+            </Select>
           )}
-          <button class={enabled ? 'pause' : 'resume'} onClick={session.toggle}>
-            <Icon name={enabled ? 'pause' : 'play'} />
+          <Button
+            class={enabled ? 'pause' : 'resume'}
+            variant={enabled ? 'plain' : 'primary'}
+            icon={enabled ? 'pause' : 'play'}
+            onClick={session.toggle}
+          >
             {enabled ? '暂停' : '继续'}
-          </button>
-          <button
-            class="icon"
-            title={minimized ? '展开面板' : '最小化'}
-            aria-label={minimized ? '展开面板' : '最小化'}
+          </Button>
+          <IconButton
+            label={minimized ? '展开面板' : '最小化'}
+            icon={minimized ? 'expand' : 'minimize'}
             aria-expanded={!minimized}
             onClick={session.minimize}
-          >
-            <Icon name={minimized ? 'expand' : 'minimize'} />
-          </button>
+          />
         </div>
       </header>
       <div class="body" hidden={minimized}>
         <nav role="tablist" aria-label="助手功能">
           {names.map((name, i) => (
-            <button
+            <Button
+              variant="segment"
               key={name}
               id={'tab-' + name}
               role="tab"
@@ -125,7 +127,7 @@ export function App({ page, url }: { page: Page; url: string }) {
               {name === 'settings' && dirty && (
                 <span class="dirty-dot" title="有未保存的设置" aria-label="有未保存的设置" />
               )}
-            </button>
+            </Button>
           ))}
         </nav>
         <section

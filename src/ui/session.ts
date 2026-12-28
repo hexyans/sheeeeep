@@ -58,6 +58,7 @@ export function useSession(page: Page, url: string) {
     }
   }
   const [revision, setRevision] = useState(0);
+  const previousSettings = useRef<Settings | null>(null);
   const active = useRef<AbortController | null>(null);
   const [peek, setPeek] = useState<PanelState | null>(null);
   const minimized = (peek ?? panel).minimized;
@@ -125,13 +126,12 @@ export function useSession(page: Page, url: string) {
     const current = () =>
       !controller.signal.aborted && location.href === url && ref.current?.isConnected === true;
     try {
-      runPage(page, {
-        settings,
-        signal: controller.signal,
-        progress,
-        model: createModel(request),
-        current,
-      });
+      runPage(
+        page,
+        { settings, signal: controller.signal, progress, model: createModel(request), current },
+        previousSettings.current,
+      );
+      previousSettings.current = settings;
     } catch {
       stop();
       progress.log('启动失败，请检查页面是否已加载。', 'error');

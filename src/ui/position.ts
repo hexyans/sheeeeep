@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { TargetedPointerEvent, TargetedKeyboardEvent, HeaderHTMLAttributes } from 'preact';
 import type { PanelState } from '../core/config.ts';
 
-function bound(value: number, space: number) {
-  const edge = Math.min(8, Math.max(0, space / 2));
+function bound(value: number, space: number, inset: number) {
+  const edge = Math.min(inset, Math.max(0, space / 2));
   return Math.max(edge, Math.min(space - edge, value));
 }
 
@@ -14,7 +14,7 @@ type Drag = {
   left: number;
   top: number;
   position?: { x: number; y: number };
-  limits: { x: number; y: number };
+  limits: { x: number; y: number; inset: number; right: number; top: number };
 };
 
 export function usePosition(panel: PanelState, save: (next: PanelState) => void) {
@@ -23,17 +23,24 @@ export function usePosition(panel: PanelState, save: (next: PanelState) => void)
 
   function limits() {
     const el = ref.current!;
-    // Reserve the full height for a short log so the header stays anchored across tabs.
+    const style = getComputedStyle(el);
+    // Reserve the tallest tab so the header stays anchored when switching views.
     const height = panel.minimized
       ? el.offsetHeight
-      : parseFloat(getComputedStyle(el).maxHeight) || el.offsetHeight;
-    return { x: window.innerWidth - el.offsetWidth, y: window.innerHeight - height };
+      : parseFloat(style.maxHeight) || el.offsetHeight;
+    return {
+      x: window.innerWidth - el.offsetWidth,
+      y: window.innerHeight - height,
+      inset: parseFloat(style.getPropertyValue('--viewport-inset')),
+      right: parseFloat(style.getPropertyValue('--dock-right')),
+      top: parseFloat(style.getPropertyValue('--dock-top')),
+    };
   }
 
   function move(x: number | null, y: number | null, space = limits()) {
     const el = ref.current!;
-    const left = bound(x ?? space.x - 24, space.x);
-    const top = bound(y ?? 76, space.y);
+    const left = bound(x ?? space.x - space.right, space.x, space.inset);
+    const top = bound(y ?? space.top, space.y, space.inset);
     el.style.left = left + 'px';
     el.style.top = top + 'px';
     return { x: left, y: top };
@@ -104,7 +111,9 @@ export function usePosition(panel: PanelState, save: (next: PanelState) => void)
       reset();
       return;
     }
-    const step = e.shiftKey ? 48 : 12;
+    const step =
+      parseFloat(getComputedStyle(ref.current!).getPropertyValue('--move-step')) *
+      (e.shiftKey ? 4 : 1);
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
     if (!dx && !dy) return;

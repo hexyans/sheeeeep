@@ -1,7 +1,7 @@
 import type { Totals, Stage } from '../core/progress.ts';
 import type { Tab } from './app.tsx';
 import type { Page } from '../core/routes.ts';
-import { Icon } from './icons.tsx';
+import { Button, ProgressBar } from './components.tsx';
 import type { SettingsSection } from './settings.tsx';
 
 export interface OverviewProps {
@@ -34,7 +34,13 @@ function clock(seconds: number) {
 export function Overview(props: OverviewProps) {
   const { pageTitle, enabled, needsModel, totals, open, page, stage } = props;
   const playback = enabled && stage?.elapsed != null && stage.duration ? stage : null;
-  const alert = needsModel || stage?.warning || totals.review > 0;
+  const tone = !enabled
+    ? 'idle'
+    : page === 'course' && needsModel
+      ? 'setup'
+      : needsModel || stage?.warning || totals.review > 0
+        ? 'caution'
+        : '';
   const openResults = totals.total > 0 && !needsModel;
   const hint =
     page === 'course'
@@ -43,11 +49,11 @@ export function Overview(props: OverviewProps) {
         ? '正在检查章节任务'
         : '进入答题页后自动识别题目';
   return (
-    <div class="overview">
+    <div class={tone === 'setup' ? 'overview overview-setup' : 'overview'}>
       <div class="overview-title">
         <strong>{pageTitle}</strong>
-        <span class={'live ' + (!enabled ? 'idle' : alert ? 'caution' : '')} aria-live="polite">
-          <span class="dot" />
+        <span class={'live ' + tone} aria-live="polite">
+          {tone !== 'setup' && <span class="dot" />}
           {statusOf(props)}
         </span>
       </div>
@@ -67,22 +73,23 @@ export function Overview(props: OverviewProps) {
             stage?.hint || hint
           )}
         </span>
-        <button
-          class="link"
+        <Button
+          variant="link"
+          endIcon="arrow"
           onClick={() =>
             openResults
               ? open('answers')
               : open('settings', needsModel ? '模型' : page === 'chapter' ? '章节' : undefined)
           }
         >
-          {openResults ? '查看答题' : needsModel ? '配置模型' : '查看设置'} <Icon name="arrow" />
-        </button>
+          {openResults ? '查看答题' : needsModel ? '配置模型' : '查看设置'}
+        </Button>
       </div>
       {playback ? (
-        <progress value={playback.elapsed} max={playback.duration} aria-label="播放进度" />
+        <ProgressBar value={playback.elapsed!} max={playback.duration!} label="播放进度" />
       ) : (
         totals.total > 0 && (
-          <progress value={totals.filled} max={totals.total} aria-label="已填入题目" />
+          <ProgressBar value={totals.filled} max={totals.total} label="已填入题目" />
         )
       )}
     </div>

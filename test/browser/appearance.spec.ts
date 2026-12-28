@@ -66,9 +66,9 @@ test.describe('panel accessibility', () => {
             animations: 'disabled',
             scale: 'css',
             clip: {
-              x: 0,
+              x: Math.floor(box.x) - 24,
               y: Math.floor(box.y) - 24,
-              width: 396,
+              width: Math.ceil(box.width) + 48,
               height: Math.ceil(box.height) + 56,
             },
           });
@@ -128,7 +128,10 @@ test('narrow, short and large viewports keep the controls in reach without horiz
         await expect(page.getByLabel('播放速率')).toBeInViewport();
       }
       if (target && width === 320 && page.context().browser()?.browserType().name() === 'chromium')
-        await page.screenshot({ path: target + '/compact-' + filenames[tab] + '.png' });
+        await page.screenshot({
+          path: target + '/compact-' + filenames[tab] + '.png',
+          animations: 'disabled',
+        });
     }
   }
 });

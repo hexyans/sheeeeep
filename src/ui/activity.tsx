@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LogEntry } from '../core/progress.ts';
-import { Icon } from './icons.tsx';
+import { Button, EmptyState, Icon, IconButton } from './components.tsx';
 import { Overview, type OverviewProps } from './overview.tsx';
 
 interface ActivityProps extends OverviewProps {
@@ -38,14 +38,12 @@ export function Activity(props: ActivityProps) {
           <time>{item.time}</time>
           <div class="entry-text">{item.message}</div>
           {item.action === 'model' && (
-            <button
-              class="icon log-action"
+            <IconButton
+              class="log-action"
+              icon="arrow"
+              label="检查模型设置"
               onClick={() => open('settings', '模型')}
-              aria-label="检查模型设置"
-              title="检查模型设置"
-            >
-              <Icon name="arrow" />
-            </button>
+            />
           )}
         </div>
       )),
@@ -58,30 +56,26 @@ export function Activity(props: ActivityProps) {
       <Overview {...props} />
       <div class="toolbar">
         <h3>运行日志</h3>
-        <button
-          class="plain small"
+        <Button
+          icon="filter"
           aria-pressed={alerts}
           onClick={() => {
             setAlerts(!alerts);
             setFollow(true);
           }}
         >
-          <Icon name="filter" />
           只看提醒{notices.length ? '（' + notices.length + '）' : ''}
-        </button>
-        <button
-          class="icon"
-          title="清空日志"
-          aria-label="清空日志"
+        </Button>
+        <IconButton
+          icon="trash"
+          label="清空日志"
           disabled={!logs.length}
           onClick={() => {
             clear();
             setFollow(true);
             setAlerts(false);
           }}
-        >
-          <Icon name="trash" />
-        </button>
+        />
       </div>
       <div class="log-frame">
         <div
@@ -98,18 +92,16 @@ export function Activity(props: ActivityProps) {
           }}
         >
           {!entries.length && (
-            <div class="empty">
-              <Icon name="activity" />
-              {alerts ? '暂时没有提醒' : '日志已清空，新动态会显示在这里。'}
-            </div>
+            <EmptyState icon="activity" title={alerts ? '暂时没有提醒' : '日志已清空'}>
+              {!alerts && <p>新动态会显示在这里。</p>}
+            </EmptyState>
           )}
           {lines}
         </div>
         {!follow && (
-          <button class="go-latest" onClick={() => setFollow(true)}>
-            <Icon name="down" />
+          <Button variant="secondary" class="go-latest" icon="down" onClick={() => setFollow(true)}>
             回到最新
-          </button>
+          </Button>
         )}
       </div>
       <footer>
@@ -119,19 +111,19 @@ export function Activity(props: ActivityProps) {
             <Icon name="arrow" />
           </a>
         ) : props.page === 'chapter' || (props.page === 'course' && !props.autoAnswer) ? (
-          <button
+          <Button
             class="mode-label"
+            icon="shield"
+            endIcon="arrow"
             title={'查看' + section + '设置'}
             onClick={() => open('settings', section)}
           >
-            <Icon name="shield" />
             {!props.autoAnswer
               ? '自动答题已关闭'
               : props.autoSubmit
                 ? '自动提交 · ' + props.threshold + '%'
                 : '手动提交'}
-            <Icon name="arrow" />
-          </button>
+          </Button>
         ) : (
           <span class="mode-label">
             <Icon name={props.page === 'course' ? 'plug' : 'shield'} />
@@ -142,10 +134,9 @@ export function Activity(props: ActivityProps) {
               : '需手动提交'}
           </span>
         )}
-        <button class="primary" onClick={retry} disabled={!enabled}>
-          <Icon name="reload" />
+        <Button variant="primary" icon="reload" onClick={retry} disabled={!enabled}>
           重新检查
-        </button>
+        </Button>
       </footer>
     </>
   );

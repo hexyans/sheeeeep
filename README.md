@@ -8,7 +8,7 @@
 
 Chrome 116 及以上可直接使用 Manifest V3 扩展，无需油猴。两种版本请只启用一个。设置和 API Key 各自独立，切换版本后需要重新配置，尤其注意核对自动提交开关。
 
-1. 在仓库根目录用 Node.js 24 执行 `npm ci --ignore-scripts` 和 `npm run build:chrome`。如果已有扩展压缩包，直接解压即可。
+1. 在[最新发布页](https://github.com/hexyans/sheeeeep/releases/latest)下载并解压 `sheeeeep-chrome-v*.zip`。也可在仓库根目录用 Node.js 24 执行 `npm ci --ignore-scripts` 和 `npm run build:chrome` 自行构建。
 2. 打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择 `dist/chrome/` 或解压后包含 `manifest.json` 的目录。
 3. 刷新已打开的课程页，在右上角面板中配置。更新时重新构建或替换原目录的文件，在扩展管理页点击「重新加载」，再刷新课程页。
 

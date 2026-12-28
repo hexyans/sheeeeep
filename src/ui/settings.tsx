@@ -9,7 +9,16 @@ import {
 } from '../core/config.ts';
 import { messageOf } from '../core/async.ts';
 import type { Model } from '../models/client.ts';
-import { Icon } from './icons.tsx';
+import {
+  Button,
+  ControlRow,
+  Field,
+  Icon,
+  IconButton,
+  Input,
+  Select,
+  Switch,
+} from './components.tsx';
 
 interface Props {
   settings: Settings;
@@ -68,7 +77,8 @@ export function SettingsPanel({
     const el = scroller.current;
     const target = el?.querySelectorAll('section')[index];
     if (!el || !target) return;
-    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+    const inset = parseFloat(getComputedStyle(el).scrollPaddingTop);
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - inset;
     target.focus({ preventScroll: true });
     setSection(index);
   }
@@ -183,22 +193,13 @@ export function SettingsPanel({
 
   function toggle(key: BooleanField, label: string) {
     return (
-      <label class="row">
-        {label}
-        <input
-          type="checkbox"
-          role="switch"
-          checked={draft[key]}
-          onChange={(e) => edit({ [key]: e.currentTarget.checked })}
-        />
-      </label>
+      <Switch label={label} checked={draft[key]} onChange={(value) => edit({ [key]: value })} />
     );
   }
   function numberInput(key: 'interval' | 'submitThreshold' | 'similarity', label: string, min = 0) {
     return (
-      <label class="row">
-        {label}
-        <input
+      <ControlRow label={label}>
+        <Input
           type="number"
           min={min}
           max="100"
@@ -207,7 +208,7 @@ export function SettingsPanel({
           value={Number.isFinite(draft[key]) ? draft[key] : ''}
           onInput={(e) => edit({ [key]: e.currentTarget.valueAsNumber })}
         />
-      </label>
+      </ControlRow>
     );
   }
 
@@ -224,14 +225,9 @@ export function SettingsPanel({
     >
       <div class="section-links" role="group" aria-label="设置分组">
         {sections.map((label, index) => (
-          <button
-            type="button"
-            key={index}
-            aria-pressed={section === index}
-            onClick={() => jump(index)}
-          >
+          <Button key={index} aria-pressed={section === index} onClick={() => jump(index)}>
             {label}
-          </button>
+          </Button>
         ))}
       </div>
       <div
@@ -241,10 +237,11 @@ export function SettingsPanel({
           const el = e.currentTarget;
           if (!el.clientHeight) return;
           offset.current = el.scrollTop;
-          const top = el.getBoundingClientRect().top;
+          const top =
+            el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).scrollPaddingTop);
           let current = 0;
           el.querySelectorAll('section').forEach((section, i) => {
-            if (section.getBoundingClientRect().top <= top + 12) current = i;
+            if (section.getBoundingClientRect().top <= top + 1) current = i;
           });
           if (el.scrollTop + el.clientHeight >= el.scrollHeight - 3) current = sections.length - 1;
           setSection(current);
@@ -254,66 +251,58 @@ export function SettingsPanel({
           <h3>
             <Icon name="plug" />
             模型服务
-            <button type="button" class="link" disabled={saving} onClick={testing ? cancel : test}>
+            <Button variant="link" disabled={saving} onClick={testing ? cancel : test}>
               {testing ? '取消测试' : '测试连接'}
-            </button>
+            </Button>
           </h3>
-          <label class="field">
-            端点
-            <input
-              type="url"
-              required
-              {...modelField('endpoint')}
-              value={draft.endpoint}
-              spellcheck={false}
-              placeholder={defaults.endpoint}
-              onInput={(e) => {
-                edit({ endpoint: e.currentTarget.value, apiKey: '' });
-                setShow(false);
-              }}
-            />
-          </label>
-          <label class="field">
-            模型名称
-            <input
-              type="text"
-              required
-              {...modelField('model')}
-              value={draft.model}
-              spellcheck={false}
-              onInput={(e) => edit({ model: e.currentTarget.value })}
-              placeholder={defaults.model}
-            />
-          </label>
-          <div class="field">
-            <label for="api-key">API Key</label>
-            <div class="key-field">
-              <input
-                id="api-key"
-                {...(show ? { type: 'text' as const } : { type: 'password' as const })}
-                {...modelField('apiKey')}
-                value={draft.apiKey}
-                spellcheck={false}
-                autocomplete="off"
-                placeholder={
-                  draft.endpoint === settings.endpoint ? '仅保存在本地' : '更换端点后请重新输入'
-                }
-                onInput={(e) => edit({ apiKey: e.currentTarget.value })}
-              />
-              <button
-                type="button"
-                class="icon"
-                aria-label={show ? '隐藏密钥' : '显示密钥'}
+          <Field
+            id="endpoint"
+            label="端点"
+            type="url"
+            required
+            {...modelField('endpoint')}
+            value={draft.endpoint}
+            spellcheck={false}
+            placeholder={defaults.endpoint}
+            onInput={(e) => {
+              edit({ endpoint: e.currentTarget.value, apiKey: '' });
+              setShow(false);
+            }}
+          />
+          <Field
+            id="model"
+            label="模型名称"
+            type="text"
+            required
+            {...modelField('model')}
+            value={draft.model}
+            spellcheck={false}
+            onInput={(e) => edit({ model: e.currentTarget.value })}
+            placeholder={defaults.model}
+          />
+          <Field
+            id="api-key"
+            label="API Key"
+            {...(show ? { type: 'text' as const } : { type: 'password' as const })}
+            {...modelField('apiKey')}
+            value={draft.apiKey}
+            spellcheck={false}
+            autocomplete="off"
+            placeholder={
+              draft.endpoint === settings.endpoint ? '仅保存在本地' : '更换端点后请重新输入'
+            }
+            onInput={(e) => edit({ apiKey: e.currentTarget.value })}
+            action={
+              <IconButton
+                label={show ? '隐藏密钥' : '显示密钥'}
+                icon={show ? 'hidden' : 'eye'}
                 onClick={() => setShow(!show)}
-              >
-                <Icon name={show ? 'hidden' : 'eye'} />
-              </button>
-            </div>
-          </div>
+              />
+            }
+          />
           <p class="hint">仅填写可信端点。测试连接可能消耗少量模型额度。</p>
-          <label class="row">
-            思考强度
-            <select
+          <ControlRow label="思考强度">
+            <Select
               value={draft.reasoningEffort}
               onChange={(e) =>
                 edit({ reasoningEffort: e.currentTarget.value as Settings['reasoningEffort'] })
@@ -324,20 +313,19 @@ export function SettingsPanel({
                   {text}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </ControlRow>
           {draft.reasoningEffort === 'custom' && (
-            <label class="field">
-              自定义强度
-              <input
-                type="text"
-                required
-                {...modelField('reasoningEffortCustom')}
-                value={draft.reasoningEffortCustom}
-                placeholder="填写模型支持的 reasoning_effort"
-                onInput={(e) => edit({ reasoningEffortCustom: e.currentTarget.value })}
-              />
-            </label>
+            <Field
+              id="reasoning-effort"
+              label="自定义强度"
+              type="text"
+              required
+              {...modelField('reasoningEffortCustom')}
+              value={draft.reasoningEffortCustom}
+              placeholder="填写模型支持的 reasoning_effort"
+              onInput={(e) => edit({ reasoningEffortCustom: e.currentTarget.value })}
+            />
           )}
           {toggle('sendImages', '发送题目图片')}
           <p class="hint">题干和选项会发给模型。关闭后请手动处理图片题。</p>
@@ -347,9 +335,8 @@ export function SettingsPanel({
             <Icon name="book" />
             学习通 · 章节
           </h3>
-          <label class="row">
-            播放速率
-            <select
+          <ControlRow label="播放速率">
+            <Select
               value={String(draft.rate)}
               onChange={(e) => edit({ rate: Number(e.currentTarget.value) })}
             >
@@ -358,8 +345,8 @@ export function SettingsPanel({
                   {rate} 倍速
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </ControlRow>
           {toggle('muted', '静音播放')}
           {toggle('nextChapter', '自动下一章')}
           {draft.autoAnswer && (
@@ -395,21 +382,19 @@ export function SettingsPanel({
           <p class="hint">
             读取本站 0.01 版的播放、切换与答题偏好。保留当前模型配置和密钥，保存后生效。
           </p>
-          <button type="button" class="secondary import" onClick={importPreferences}>
+          <Button variant="secondary" onClick={importPreferences}>
             导入旧版偏好
-          </button>
+          </Button>
         </section>
         <div class="settings-actions">
           {confirmReset ? (
             <>
               <p class="hint">将重置模型、密钥与学习偏好，保存前可撤销。</p>
               <div class="confirm-buttons">
-                <button type="button" class="plain" onClick={() => setConfirmReset(false)}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  class="secondary"
+                <Button onClick={() => setConfirmReset(false)}>取消</Button>
+                <Button
+                  variant="secondary"
+                  class="danger"
                   onClick={() => {
                     edit({ ...defaults });
                     setShow(false);
@@ -417,13 +402,13 @@ export function SettingsPanel({
                   }}
                 >
                   确认恢复
-                </button>
+                </Button>
               </div>
             </>
           ) : (
-            <button type="button" class="plain" onClick={() => setConfirmReset(true)}>
+            <Button class="danger" onClick={() => setConfirmReset(true)}>
               恢复默认值
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -440,9 +425,9 @@ export function SettingsPanel({
               : notice?.text || (dirty ? '有未保存的改动' : '修改后保存生效')}
         </div>
         {dirty && (
-          <button
-            type="button"
-            class="plain undo"
+          <Button
+            class="undo"
+            icon="undo"
             aria-label="撤销修改"
             title="撤销修改"
             onClick={() => {
@@ -450,14 +435,12 @@ export function SettingsPanel({
               setShow(false);
             }}
           >
-            <Icon name="undo" />
             <span>撤销</span>
-          </button>
+          </Button>
         )}
-        <button type="submit" class="primary" disabled={saving}>
-          <Icon name="check" />
+        <Button type="submit" variant="primary" icon="check" disabled={saving}>
           保存并应用
-        </button>
+        </Button>
       </footer>
     </form>
   );

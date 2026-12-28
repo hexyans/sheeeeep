@@ -153,7 +153,7 @@ test('narrow screen temporarily folds the panel to expose a located question, pr
   expect(await calls(page)).toHaveLength(1);
 });
 
-test('short logs use less space and balanced tabs stay anchored when switching pages', async ({
+test('logs fill the available space before scrolling without moving the footer', async ({
   page,
   visit,
 }) => {
@@ -161,21 +161,90 @@ test('short logs use less space and balanced tabs stay anchored when switching p
   await visit({ url: urls.course });
   const panel = page.getByRole('complementary');
   await expect(panel.locator('img')).toHaveCount(0);
-  await expect(page.getByRole('log')).toContainText('打开章节');
-  const small = (await panel.boundingBox())!;
-  expect(small.height).toBeLessThan(360);
-  expect(small.width).toBeLessThanOrEqual(350);
+  const log = panel.getByRole('log');
+  const entries = log.locator('.entry');
+  const retry = panel.getByRole('button', { name: '重新检查' });
+  await expect(entries).toHaveCount(5);
+  await expect(log).toContainText('自动答题已开启');
+  await expect(log).not.toContainText('test-key');
+  const initial = (await panel.boundingBox())!;
+  const footer = await panel.locator('footer').boundingBox();
+  const first = await entries.first().boundingBox();
+  expect(initial.width).toBe(288);
+  expect(initial.height).toBe(440);
   const widths = await panel
     .getByRole('tab')
     .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().width));
-  expect(Math.min(...widths)).toBeGreaterThan(small.width * 0.27);
+  expect(Math.min(...widths)).toBeGreaterThan(initial.width * 0.27);
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+  const freeSpace = () =>
+    log.evaluate(
+      (el) =>
+        el.getBoundingClientRect().bottom - el.lastElementChild!.getBoundingClientRect().bottom,
+    );
+  expect(await freeSpace()).toBeGreaterThanOrEqual(16);
+  expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+  await retry.click();
+  await expect(entries).toHaveCount(6);
+  await expect(entries.last()).toContainText('已重新检查课程首页');
+  await expect(log).toHaveJSProperty('scrollTop', 0);
+  expect(await entries.first().boundingBox()).toEqual(first);
+  await expect(entries.last()).toBeInViewport({ ratio: 1 });
+  await retry.click();
+  await expect(entries).toHaveCount(7);
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(entries.last()).toBeInViewport({ ratio: 1 });
+  expect(await panel.boundingBox()).toEqual(initial);
+  expect(await panel.locator('footer').boundingBox()).toEqual(footer);
+  await panel.getByRole('button', { name: '只看提醒' }).click();
+  await expect(log).toContainText('暂时没有提醒');
+  expect(await panel.boundingBox()).toEqual(initial);
+  await panel.getByRole('button', { name: '清空日志' }).click();
+  await expect(log).toContainText('日志已清空');
+  expect(await panel.locator('footer').boundingBox()).toEqual(footer);
+  await retry.click();
+  await expect(entries).toHaveCount(1);
+  const remaining = await freeSpace();
+  await retry.click();
+  await expect(entries).toHaveCount(2);
+  expect(await freeSpace()).toBeLessThan(remaining);
+  expect(await freeSpace()).toBeGreaterThan(0);
+  expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+  expect(await entries.first().boundingBox()).toEqual(first);
   await openTab(page, '设置');
-  const full = (await panel.boundingBox())!;
-  expect(full.x).toBe(small.x);
-  expect(full.y).toBe(small.y);
-  expect(full.height).toBeGreaterThan(small.height);
+  const settings = (await panel.boundingBox())!;
+  expect(settings.x).toBe(initial.x);
+  expect(settings.y).toBe(initial.y);
+  expect(settings.width).toBe(initial.width);
   await expect(page.getByRole('button', { name: '保存并应用' })).toBeInViewport();
+});
+
+test('course startup reflects playback and task settings without repeating them on save', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.course,
+    settings: { rate: 1.75, muted: false, nextChapter: false, autoAnswer: false, apiKey: '' },
+  });
+  const log = page.getByRole('log');
+  const lines = log.locator('.entry-text');
+  await expect(lines).toHaveText([
+    '已进入学习通 · 课程首页。',
+    '音视频 1.75 倍速，有声播放。',
+    '完成任务后请手动切换章节。',
+    '自动答题已关闭。',
+    '等待打开章节。',
+  ]);
+  await expect(log).toHaveJSProperty('scrollTop', 0);
+  await openTab(page, '设置');
+  await page.getByLabel('播放速率').selectOption('1.25');
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await expect(page.getByRole('status')).toContainText('设置已保存');
+  await openTab(page, '日志');
+  await expect(lines).toHaveCount(7);
+  await expect(lines.last()).toHaveText('音视频 1.25 倍速，有声播放。');
+  expect(await calls(page)).toHaveLength(0);
 });
 
 test('chapter and model shortcuts open the intended section while preserving edits', async ({

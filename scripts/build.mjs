@@ -7,7 +7,8 @@ import { matches } from '../src/core/routes.ts';
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const { name, version, description, author, license, homepage } = pkg;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('发布版本必须是 x.y.z');
-const icon = 'data:image/svg+xml;base64,' + (await readFile('site/sheep.svg')).toString('base64');
+const sheep = await readFile('site/sheep.svg', 'utf8');
+const icon = 'data:image/svg+xml;base64,' + Buffer.from(sheep).toString('base64');
 const tags = {
   name,
   namespace: homepage,
@@ -62,6 +63,18 @@ const options = {
   charset: 'utf8',
   minify: true,
   write: false,
+  plugins: [
+    {
+      name: 'sheep-logo',
+      setup(builder) {
+        // Render the original artwork inline, even on course pages that block image URLs.
+        builder.onLoad({ filter: /[/\\]site[/\\]sheep\.svg$/ }, () => ({
+          contents: `export default function Sheep() { return (${sheep}); }`,
+          loader: 'jsx',
+        }));
+      },
+    },
+  ],
   define: {
     __NAME__: JSON.stringify(name),
     __VERSION__: JSON.stringify(version),
@@ -129,6 +142,7 @@ if (!process.argv.includes('--userscript')) {
     outdir,
     write: true,
     plugins: [
+      ...options.plugins,
       {
         name: 'chrome-runtime',
         setup(builder) {

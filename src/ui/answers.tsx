@@ -1,7 +1,14 @@
 import { Component } from 'preact';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { needsReview, type Row, type Snapshot, type Totals } from '../core/progress.ts';
-import { Icon } from './icons.tsx';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  IconButton,
+  ProgressBar,
+  SearchField,
+} from './components.tsx';
 
 const statuses: Record<Row['status'], string> = {
   waiting: '等待中',
@@ -36,14 +43,13 @@ class AnswerLine extends Component<LineProps> {
           {row.result && <p class="answer">{row.result}</p>}
         </div>
         <span class={'state ' + row.status}>{statuses[row.status]}</span>
-        <button
-          class="icon locate"
-          aria-label={'定位第 ' + (index + 1) + ' 题'}
+        <IconButton
+          class="locate"
+          icon="locate"
+          label={'定位第 ' + (index + 1) + ' 题'}
           title="定位原题"
           onClick={() => onLocate(index)}
-        >
-          <Icon name="locate" />
-        </button>
+        />
       </article>
     );
   }
@@ -85,7 +91,6 @@ export function Answers({ chunks, totals, visible, enabled, locate, retry }: Ans
   const [review, setReview] = useState(false);
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
-  const search = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const y = useRef(0);
   const locateRow = useCallback(
@@ -140,17 +145,12 @@ export function Answers({ chunks, totals, visible, enabled, locate, retry }: Ans
   if (!visible) return null;
   if (!totals.total)
     return (
-      <div class="empty">
-        <span class="empty-icon">
-          <Icon name="answers" />
-        </span>
-        <strong>还没有答题记录</strong>
+      <EmptyState icon="answers" title="还没有答题记录">
         <p>识别到题目后，可以在这里查看答案和填写进度。</p>
-        <button class="secondary" onClick={retry} disabled={!enabled}>
-          <Icon name="reload" />
+        <Button variant="secondary" icon="reload" onClick={retry} disabled={!enabled}>
           重新检查
-        </button>
-      </div>
+        </Button>
+      </EmptyState>
     );
 
   let count = 0;
@@ -172,43 +172,19 @@ export function Answers({ chunks, totals, visible, enabled, locate, retry }: Ans
             已填入 <b>{totals.filled}</b>
             <span> / {totals.total} 题</span>
           </strong>
-          <label class="filter">
-            <input
-              type="checkbox"
-              checked={review}
-              onChange={(e) => setReview(e.currentTarget.checked)}
-            />
-            只看需核对（{totals.review}）
-          </label>
-        </div>
-        <progress value={totals.filled} max={totals.total} aria-label="已填入题目" />
-        <div class="search">
-          <Icon name="search" />
-          <input
-            ref={search}
-            type="text"
-            value={query}
-            aria-label="搜索题目或答案"
-            placeholder="搜索题目或答案"
-            onInput={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && !e.isComposing) setQuery('');
-            }}
+          <Checkbox
+            label={`只看需核对（${totals.review}）`}
+            checked={review}
+            onChange={setReview}
           />
-          {(review || term) && <span class="hits">{count} 项</span>}
-          {query && (
-            <button
-              class="icon"
-              aria-label="清除搜索"
-              onClick={() => {
-                setQuery('');
-                search.current?.focus();
-              }}
-            >
-              <Icon name="close" />
-            </button>
-          )}
         </div>
+        <ProgressBar value={totals.filled} max={totals.total} label="已填入题目" />
+        <SearchField
+          label="搜索题目或答案"
+          value={query}
+          onChange={setQuery}
+          count={review || term ? count : undefined}
+        />
       </div>
       <div
         class="scroll results"
@@ -221,19 +197,17 @@ export function Answers({ chunks, totals, visible, enabled, locate, retry }: Ans
         }}
       >
         {!count && (
-          <div class="empty">
-            <Icon name="search" />
-            <strong>{term ? '没有匹配的题目' : '当前没有需要核对的题目。'}</strong>
-            <button
-              class="link"
+          <EmptyState icon="search" title={term ? '没有匹配的题目' : '当前没有需要核对的题目。'}>
+            <Button
+              variant="link"
               onClick={() => {
                 setQuery('');
                 setReview(false);
               }}
             >
               显示全部题目
-            </button>
-          </div>
+            </Button>
+          </EmptyState>
         )}
         {shown}
       </div>
@@ -242,10 +216,9 @@ export function Answers({ chunks, totals, visible, enabled, locate, retry }: Ans
           {notice || '填入率不代表正确率，请核对答案。'}
         </span>
         {totals.review > 0 && (
-          <button class="secondary" onClick={retry} disabled={!enabled}>
-            <Icon name="reload" />
+          <Button variant="secondary" icon="reload" onClick={retry} disabled={!enabled}>
             重新检查
-          </button>
+          </Button>
         )}
       </footer>
     </>
