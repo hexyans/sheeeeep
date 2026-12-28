@@ -11,7 +11,7 @@ import {
   type Settings,
 } from '../core/config.ts';
 import { request, storage, persist } from '../core/runtime.ts';
-import { Progress, initialSnapshot, summarize } from '../core/progress.ts';
+import { Progress, initialSnapshot } from '../core/progress.ts';
 import { type Page } from '../core/routes.ts';
 import { runPage } from '../core/run.ts';
 import { createModel } from '../models/client.ts';
@@ -57,7 +57,6 @@ export function useSession(page: Page, url: string) {
       progress.log('外观只在本页生效，无法写入存储。', 'warning');
     }
   }
-  const totals = useMemo(() => summarize(snapshot.rows), [snapshot.rows]);
   const [revision, setRevision] = useState(0);
   const active = useRef<AbortController | null>(null);
   const [peek, setPeek] = useState<PanelState | null>(null);
@@ -92,6 +91,7 @@ export function useSession(page: Page, url: string) {
 
   function stop() {
     active.current?.abort();
+    active.current = null;
     progress.stopPending();
   }
 
@@ -133,9 +133,13 @@ export function useSession(page: Page, url: string) {
         current,
       });
     } catch {
+      stop();
       progress.log('启动失败，请检查页面是否已加载。', 'error');
     }
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (active.current === controller) active.current = null;
+    };
   }, [enabled, settings, revision, page, url]);
 
   function retry() {
@@ -153,7 +157,7 @@ export function useSession(page: Page, url: string) {
     enabled,
     settings,
     progress,
-    totals,
+    totals: snapshot.totals,
     snapshot,
     newLayout,
     resolvedTheme,

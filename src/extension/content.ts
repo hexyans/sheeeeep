@@ -1,4 +1,4 @@
-import { UserError } from '../core/async.ts';
+import { abortable, UserError } from '../core/async.ts';
 import { saveSettings, type Settings, type StorageAdapter } from '../core/config.ts';
 import type { Request, HttpResponse } from '../core/gm.ts';
 import type { Editor } from '../core/runtime.ts';
@@ -45,12 +45,33 @@ export async function persist(draft: Settings) {
 
 // One port per request. Closing the tab or cancelling the task aborts the fetch.
 export const request: Request = (options, signal) =>
-  new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const port = chrome.runtime.connect({ name: 'request' });
-    const cancel = () => finish(signal.reason);
+  abortable<HttpResponse>(signal, (resolve, reject) => {
+    const fail = () => reject(new UserError('请求失败，请检查网络和扩展网站访问权限。'));
+    let port: chrome.runtime.Port;
+    try {
+      port = chrome.runtime.connect({ name: 'request' });
+    } catch {
+      return fail();
+    }
+    const disconnect = () => {
+      void chrome.runtime.lastError;
+      fail();
+    };
+    const receive = (response: HttpResponse | null) => {
+      if (!response) return fail();
+      try {
+        if (typeof response.response === 'string') {
+          response.response = new Blob([
+            Uint8Array.from(atob(response.response), (c) => c.charCodeAt(0)),
+          ]);
+        }
+      } catch {
+        return fail();
+      }
+      resolve(response);
+    };
     const timeout = setTimeout(
-      () => finish(new UserError('请求超时，请稍后重试。')),
+      () => reject(new UserError('请求超时，请稍后重试。')),
       options.timeout,
     );
     // Send traffic only while waiting for a slow model, so the worker stays active.
@@ -58,46 +79,33 @@ export const request: Request = (options, signal) =>
       try {
         port.postMessage(null);
       } catch {
-        finish();
+        fail();
       }
     }, 20000);
-    function finish(error?: unknown, response?: HttpResponse) {
+    try {
+      port.onDisconnect.addListener(disconnect);
+      port.onMessage.addListener(receive);
+      port.postMessage(options);
+    } catch {
+      fail();
+    }
+    return () => {
       clearTimeout(timeout);
       clearInterval(heartbeat);
-      signal.removeEventListener('abort', cancel);
       try {
+        port.onDisconnect.removeListener(disconnect);
+        port.onMessage.removeListener(receive);
         port.disconnect();
       } catch {
         /* Extension reloaded. */
       }
-      if (response) resolve(response);
-      else reject(error ?? new UserError('请求失败，请检查网络和扩展网站访问权限。'));
-    }
-    signal.addEventListener('abort', cancel, { once: true });
-    port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
-      finish();
-    });
-    port.onMessage.addListener((response: HttpResponse | null) => {
-      if (!response) return finish();
-      if (typeof response.response === 'string') {
-        response.response = new Blob([
-          Uint8Array.from(atob(response.response), (c) => c.charCodeAt(0)),
-        ]);
-      }
-      finish(undefined, response);
-    });
-    try {
-      port.postMessage(options);
-    } catch {
-      finish();
-    }
+    };
   });
 
-export function pageMethod(page: Window, name: string) {
+export function pageMethod(page: Window, name: string, signal: AbortSignal) {
   if (!callPage(page, 'has', name)) return;
   if (name === 'getFrameAttr') return () => callPage(page, 'end');
-  return (...args: unknown[]) => runAction(page, name, args);
+  return (...args: unknown[]) => runAction(page, name, args, signal);
 }
 
 export function getEditor(page: Window, name: string): Editor | undefined {

@@ -1,4 +1,4 @@
-# sheeeeep 0.3.2 本地验收
+# sheeeeep 本地验收
 
 验收对象是项目根目录的 [sheeeeep.user.js](../sheeeeep.user.js) 和 `dist/chrome/` 中的 Manifest V3 扩展。浏览器测试直接加载构建产物，使用 Playwright 临时浏览器环境，拦截页面请求并模拟脚本管理器、模型和课程接口。测试不登录真实账号，不消耗模型额度，也不提交真实作业。
 
@@ -16,6 +16,17 @@
 
 可访问性扫描使用专门开放的测试 Shadow DOM。生产安装包使用封闭 Shadow DOM，另有独立的重复注入和封闭性用例。自动检查覆盖所列场景，真实站点改版、账户权限、浏览器扩展行为以及模型回答质量仍需在实际使用中核对。
 
+## 提交保护
+
+- [提交判断](../test/submit.test.ts)和[章节测试](../test/browser/chapter.spec.ts)覆盖 0%、50% 和默认门槛。题图下载失败、模型请求失败、被限流、回复缺少消息或答案结构损坏时，本轮当前及后续章节作业均不自动提交。重新检查后可恢复。主动关闭图片发送时保留原有门槛。模型返回合法空数组或无法唯一匹配时，仍按配置门槛判断，零填入始终禁止提交。
+- 手填冲突、填入后读回失败或提交前复核发现变化时，该作业停止提交。提交前仍有已确认答案时尝试暂存，进入确认步骤后不再暂存或自动确认。已发送的操作无法撤回。
+
+## 性能和资源释放
+
+- [进度基准](../test/performance.test.ts)分别创建 150、500、1000 题，每题更新两次状态，每次都读取统计。预热 3 轮，报告随后 11 轮的中位耗时。此数值只覆盖本地进度更新和统计，受机器负载影响，不用作通过条件。[进度测试](../test/progress.test.ts)逐步与全量重算对照，并验证万题列表改单题时只替换一组。
+- [浏览器基准](../test/browser/performance.spec.ts)在同样三档题量下使用模拟时钟。智慧树完成初始识别后，30 次无关计时更新不新增整页查询或题目解析。仅改变一个选项的样式类时只重读该题。仍会探测可见性、Vue、影子节点和图片源变化，相关行为由[换题测试](../test/browser/wisdom.spec.ts)覆盖。
+- 反复暂停、继续和切页 20 轮，核对 40 次请求取消、迟到响应和定时器、观察器数量。再推进 1 小时模拟时间，卸载后检查循环定时器和观察器归零，并请求垃圾回收，用弱引用检查 20 个旧题目和 20 个旧面板。[异步测试](../test/async.test.ts)和[图片测试](../test/images.test.ts)另查嵌套任务、端口、监听器和图片读取的清理。
+
 ## 复现
 
 使用 Node.js 24，在全新检出的项目根目录执行以下命令。已有安装文件时，先运行检查可发现未同步的构建产物。
@@ -25,13 +36,16 @@ npm ci --ignore-scripts
 npx playwright install chromium firefox
 npm run check
 npm run test:browser -- --browser=firefox
-GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.3.2 npm run check:dist
+GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$(node -p "require('./package.json').version")" npm run check:dist
 ```
 
-`npm run check` 包含格式检查、类型检查、26 个单元测试、构建一致性检查和 Chromium 的 79 个离屏用例。Firefox 运行其中 78 个油猴用例。单独验证 32 秒模型响应、查看大题量测量和生成模拟界面预览可运行以下命令。
+`npm run check` 包含格式检查、类型检查、单元测试、构建一致性检查和 Chromium 离屏测试。Firefox 运行相同的油猴用例，跳过 Chrome 扩展测试。设置 `TEST_LONG_RUN=1` 可把资源释放测试延长到 200 轮切页、400 次取消和 24 小时模拟时间。以下命令可单独运行慢响应检查、性能基准和界面预览。
 
 ```sh
 TEST_SLOW_MODEL=1 npm run test:browser -- extension.spec.ts
+npm run benchmark
+TEST_LONG_RUN=1 npm run benchmark
+TEST_LONG_RUN=1 npm run test:browser -- performance.spec.ts --browser=firefox
 npm run test:browser -- runtime.spec.ts -g '150-question'
 PREVIEW_DIR=./test-results/previews npm run test:browser -- appearance.spec.ts
 ```

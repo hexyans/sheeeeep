@@ -158,7 +158,7 @@ export function App({ page, url }: { page: Page; url: string }) {
           hidden={tab !== 'answers'}
         >
           <Answers
-            rows={snapshot.rows}
+            chunks={snapshot.chunks}
             totals={totals}
             locate={session.locate}
             visible={!minimized && tab === 'answers'}

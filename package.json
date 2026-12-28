@@ -23,6 +23,7 @@
     "format:check": "prettier --check .",
     "test": "node --test test/*.test.ts",
     "test:browser": "playwright test",
+    "benchmark": "node --test test/performance.test.ts && playwright test performance.spec.ts --workers=1 --output=test-results/benchmark",
     "check": "npm run format:check && npm run typecheck && npm test && npm run check:dist && npm run test:browser",
     "version": "npm run build",
     "build:chrome": "node scripts/build.mjs --chrome",

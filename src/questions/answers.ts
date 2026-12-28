@@ -64,6 +64,8 @@ export function similarity(left: string, right: string) {
   return (1 - row[a.length]! / Math.max(a.length, b.length)) * 100;
 }
 
+export class AnswerFormatError extends UserError {}
+
 function readValues(raw: unknown) {
   const text =
     typeof raw === 'string'
@@ -83,12 +85,13 @@ function readValues(raw: unknown) {
         .replace(/\s*```$/, ''),
     );
   } catch {
-    throw new UserError('模型未返回有效的 JSON 答案。');
+    throw new AnswerFormatError('模型未返回有效的 JSON 答案。');
   }
   const data: unknown = Array.isArray(response) ? response : response?.answers;
-  if (!Array.isArray(data) || !data.length) throw new UserError('模型未给出确定答案。');
+  if (!Array.isArray(data)) throw new AnswerFormatError('模型回复中没有有效的答案数组。');
+  if (!data.length) throw new UserError('模型未给出确定答案。');
   if (!data.every((item) => typeof item === 'string' && item.trim())) {
-    throw new UserError('答案中含有空白或非文本内容。');
+    throw new AnswerFormatError('答案中含有空白或非文本内容。');
   }
   return data.map((value: string) => value.trim());
 }

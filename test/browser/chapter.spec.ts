@@ -25,6 +25,136 @@ test('a lower configured threshold allows a partially filled chapter', async ({ 
   expect(await events(page)).toEqual(['option-0', 'submit', 'confirm']);
 });
 
+test('a rate limit overrides a zero submission threshold until retry', async ({ page, visit }) => {
+  await visit(
+    chapter(item + item, {
+      settings: { submitThreshold: 0 },
+      answers: [['A'], 429, ['B']],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect
+    .poll(() => events(page), { timeout: 9000 })
+    .toEqual(['option-0', 'draft', 'option-1', 'submit', 'confirm', 'next']);
+  expect(await calls(page)).toHaveLength(3);
+});
+
+test('a service failure also protects later work frames with verified answers', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item, {
+      routes: {
+        '/cards': '<div class="ans-job"><iframe src="/api/work"></iframe></div>'.repeat(2),
+      },
+      answers: [503, ['B'], 429],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  expect(await events(page)).toEqual(['option-1', 'draft']);
+  expect(await calls(page)).toHaveLength(2);
+  // The second frame now has a cached answer and skips the model entirely.
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect.poll(() => events(page)).toEqual(['option-1', 'draft', 'draft']);
+  expect(await calls(page)).toHaveLength(3);
+});
+
+test('a malformed answer in an HTTP 200 response prevents partial submission', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item + item, {
+      settings: { submitThreshold: 50 },
+      answers: [['A'], ['']],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('a conflicting manual answer prevents partial submission even at a low threshold', async ({
+  page,
+  visit,
+}) => {
+  const preset = item.replace('aria-checked="false"', 'aria-checked="true"');
+  await visit(
+    chapter(item + preset, {
+      settings: { submitThreshold: 50 },
+      answers: [['A'], ['B']],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+  const work = page.frameLocator('#iframe').frameLocator('iframe');
+  await expect(work.locator('.TiMu').last().locator('[aria-checked="true"]')).toHaveText('A. 甲');
+});
+
+test('a failed image download cannot count as an ordinary unanswered question', async ({
+  page,
+  visit,
+}) => {
+  await visit(
+    chapter(item + choice('图示<img data-src="/diagram.png">', 'chapter'), {
+      settings: { submitThreshold: 50 },
+      answers: [['B'], 503],
+    }),
+  );
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect((await calls(page))[1]?.url).toContain('/diagram.png');
+  expect(await events(page)).toEqual(['option-1', 'draft']);
+});
+
+test('a changed answer before submission saves only a draft even if the threshold is met', async ({
+  page,
+  visit,
+}) => {
+  await visit(chapter(item + item, { settings: { submitThreshold: 50 } }));
+  await expect(page.getByRole('log')).toContainText('准备提交');
+  const work = page.frameLocator('#iframe').frameLocator('iframe');
+  await work
+    .locator('.before-after')
+    .first()
+    .evaluate((el) => el.setAttribute('aria-checked', 'false'));
+  await expect(page.getByRole('log')).toContainText('已取消本次提交');
+  expect(await events(page)).toEqual(['option-0', 'option-0', 'draft']);
+  await work
+    .locator('.before-after')
+    .first()
+    .evaluate((el) => el.setAttribute('aria-checked', 'true'));
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect
+    .poll(() => events(page), { timeout: 9000 })
+    .toEqual(['option-0', 'option-0', 'draft', 'submit', 'confirm', 'next']);
+  expect(await calls(page)).toHaveLength(2);
+});
+
+test('a changed answer in the confirmation dialog stops all further actions', async ({
+  page,
+  visit,
+}) => {
+  const form =
+    item +
+    item +
+    `<script>
+    window.btnBlueSubmit=()=>{
+      top.harness.events.push('submit');
+      document.querySelector('.before-after').setAttribute('aria-checked','false');
+    };
+    window.noSubmit=()=>top.harness.events.push('draft');
+    window.submitCheckTimes=()=>top.harness.events.push('confirm');
+  </script>`;
+  await visit(chapter(item, { routes: { '/api/work': form }, settings: { submitThreshold: 50 } }));
+  await expect(page.getByRole('log')).toContainText('已停止自动跳转');
+  expect(await events(page)).toEqual(['option-0', 'option-0', 'submit']);
+});
+
 test('partial coverage saves a draft and stops chapter navigation', async ({ page, visit }) => {
   await visit(chapter(item + item, { answers: [['B'], ['Z']] }));
   await expect(page.getByRole('log')).toContainText('已停止自动跳转');

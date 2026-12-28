@@ -47,32 +47,40 @@ async function work(frame: Frame, task: Task) {
   }
   progress.setStage(null);
   const count = await answerQuestions(doc, page, 'chapter', task);
-  let coverage = count();
+  const coverage = count();
+  const keepDraft = async (filled: number, reason: string) => {
+    progress.log(reason, 'warning');
+    if (filled && (await pageAction(page, 'noSubmit', task))) progress.log('已请求平台暂存作业。');
+    return false;
+  };
+  if (coverage.blocker === 'request')
+    return keepDraft(
+      coverage.filled,
+      '本轮出现图片或模型请求异常，已停止自动提交。请核对后重新检查。',
+    );
   if (!coverage.filled) {
     progress.log('没有确认填入的题目，本次不会提交。', 'warning');
     return false;
   }
+  if (coverage.blocker === 'review')
+    return keepDraft(coverage.filled, '有填写结果未能确认，已停止自动提交。请手动核对。');
   if (!settings.autoSubmit || !canSubmit(coverage, settings.submitThreshold)) {
-    progress.log(
+    return keepDraft(
+      coverage.filled,
       settings.autoSubmit
         ? `填入率未达 ${settings.submitThreshold}%，保留作业供核对。`
         : '自动提交已关闭，请手动提交。',
-      'warning',
     );
-    if (await pageAction(page, 'noSubmit', task)) progress.log('已请求平台暂存作业。');
-    return false;
   }
   progress.setStage({ label: '准备提交' });
   progress.log(`填入率已达 ${settings.submitThreshold}%，准备提交章节作业。`);
   await delay(settings.interval * 1000, signal);
   check(task);
   if (completed(frame)) return true;
-  coverage = count();
-  if (!canSubmit(coverage, settings.submitThreshold)) {
-    progress.log('填写结果已变化，已取消本次提交。', 'warning');
-    return false;
-  }
-  if (typeof pageMethod(page, 'submitCheckTimes') !== 'function') {
+  const beforeSubmit = count();
+  if (!canSubmit(beforeSubmit, settings.submitThreshold))
+    return keepDraft(beforeSubmit.filled, '填写结果已变化，已取消本次提交。');
+  if (typeof pageMethod(page, 'submitCheckTimes', signal) !== 'function') {
     progress.log('未找到确认提交功能，请手动提交。', 'warning');
     return false;
   }
@@ -134,7 +142,7 @@ async function processFrame(frame: Frame, task: Task) {
     return readDocument(frame, task);
   }
   task.progress.setStage({ label: '查看电子书', hint: '正在检查电子书末页' });
-  const getAttr = pageMethod(frame.page, 'getFrameAttr');
+  const getAttr = pageMethod(frame.page, 'getFrameAttr', task.signal);
   const end = typeof getAttr === 'function' ? getAttr.call(frame.page, 'end') : null;
   if (end == null) throw new UserError('未获取到电子书末页，请手动阅读。');
   if (!(await pageAction(pageWindow(), 'onchangepage', task, end))) return false;

@@ -1,6 +1,6 @@
 import { pageMethod } from '../core/runtime.ts';
-import { delay, messageOf } from '../core/async.ts';
-import { cancelled, check, type Task } from '../core/progress.ts';
+import { childController, delay, messageOf } from '../core/async.ts';
+import { cancelled, check, childTask, type Task } from '../core/progress.ts';
 
 // One child controller per distinct page. Polling also observes changes to
 // iframe.contentDocument and SPA routes that produce no top-level DOM mutation.
@@ -10,33 +10,24 @@ export function watchPage<T>(
   equal: (left: T, right: T) => boolean,
   run: (page: T, child: Task) => Promise<void>,
 ) {
-  let active: { page: T; controller: AbortController } | undefined;
-  const stop = () => {
-    clearInterval(timer);
-    active?.controller.abort();
-  };
+  let active: { page: T; task: Task; cancel: () => void } | undefined;
   const refresh = () => {
-    if (task.signal.aborted) return stop();
+    if (task.signal.aborted) return;
     // A SPA may leave and restore the URL between two route checks.
     // Cancel stale work immediately, but keep watching until unmounted.
     if (!task.current()) {
-      active?.controller.abort();
+      active?.cancel();
       active = undefined;
       task.progress.stopPending();
       return;
     }
     const page = read();
-    if (active && equal(active.page, page)) return;
-    active?.controller.abort();
+    if (active && !active.task.signal.aborted && equal(active.page, page)) return;
+    active?.cancel();
     task.progress.stopPending();
     task.progress.setStage(null);
-    const controller = new AbortController();
-    active = { page, controller };
-    const child = {
-      ...task,
-      signal: controller.signal,
-      current: () => !controller.signal.aborted && task.current() && equal(page, read()),
-    };
+    active = { page, ...childTask(task, () => equal(page, read())) };
+    const child = active.task;
     void (async () => {
       try {
         await delay(350, child.signal);
@@ -53,7 +44,7 @@ export function watchPage<T>(
   };
   check(task);
   const timer = setInterval(refresh, 500);
-  task.signal.addEventListener('abort', stop, { once: true });
+  task.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   refresh();
 }
 
@@ -69,31 +60,25 @@ export function visible(el: HTMLElement) {
 
 export async function pageAction(page: Window, name: string, task: Task, ...args: unknown[]) {
   check(task);
+  const timer = childController(task.signal);
   try {
-    const fn = pageMethod(page, name);
+    const fn = pageMethod(page, name, timer.signal);
+    check(task);
     if (typeof fn !== 'function') {
       task.progress.log(`页面未提供 ${name}()，请手动操作。`, 'warning');
       return false;
     }
-    // A page method may return a promise that never resolves. Stop waiting
-    // on navigation or pause without claiming the remote action succeeded.
-    const timer = new AbortController();
-    const cancel = () => timer.abort();
-    task.signal.addEventListener('abort', cancel, { once: true });
-    try {
-      const result = await Promise.race([
-        fn.apply(page, args),
-        delay(15000, timer.signal).then(() => false),
-      ]);
-      check(task);
-      if (result !== false) return true;
-    } finally {
-      task.signal.removeEventListener('abort', cancel);
-      timer.abort();
-    }
-  } catch (error) {
+    // One deadline for both a page promise and the extension's reply listener.
+    const result = await Promise.race([
+      fn.apply(page, args),
+      delay(15000, timer.signal).then(() => false),
+    ]);
     check(task);
-    if (cancelled(error)) throw error;
+    if (result !== false) return true;
+  } catch {
+    check(task);
+  } finally {
+    timer.abort();
   }
   task.progress.log(`页面未能执行 ${name}()，请手动操作。`, 'error');
   return false;

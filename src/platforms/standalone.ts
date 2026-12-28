@@ -1,35 +1,75 @@
 import { delay } from '../core/async.ts';
 import { check, type Task } from '../core/progress.ts';
 import { pageWindow } from '../core/runtime.ts';
-import { roots, questionVersion, rootSelector, type Layout } from '../questions/read.ts';
+import {
+  judgementAttributes,
+  roots,
+  questionVersion,
+  rootSelector,
+  sourcesChanged,
+  type Layout,
+  type QuestionSources,
+} from '../questions/read.ts';
 import { answerQuestions } from '../questions/run.ts';
 import { pageAction, visible, watchPage } from './watch.ts';
 
-function describe(root: HTMLElement, layout: Layout) {
-  return {
-    root,
-    title: questionVersion(root, layout),
-  };
-}
-function capture(layout: Layout) {
-  return roots(document, layout).map((root) => describe(root, layout));
+interface Item {
+  root: HTMLElement;
+  title: string;
 }
 
-// Most mutations on a course page are unrelated to its questions. Refresh
-// membership only when a container enters/leaves the list. A change inside
-// one existing question only needs a fresh description of that question.
+const questionAttributes = [
+  'data-id',
+  'data-type',
+  'data-question-type',
+  'role',
+  ...judgementAttributes,
+  'id',
+  'class',
+  'src',
+  'data-src',
+  'alt',
+  'hidden',
+  'aria-hidden',
+  'type',
+  'name',
+  'placeholder',
+  'disabled',
+  'aria-disabled',
+  'readonly',
+  'contenteditable',
+];
+
+// Only changes to membership require a document query. A reordering or a
+// visibility change can reuse the descriptions of unchanged questions.
 function watchList(layout: Layout, signal: AbortSignal) {
-  // WisdomTree can change content inside a shadow tree with no outer mutation.
-  if (layout === 'zhs') return () => capture(layout);
+  const zhs = layout === 'zhs';
   const selector = rootSelector(layout);
   const containsQuestion = (node: Node) =>
     node instanceof Element && (node.matches(selector) || !!node.querySelector(selector));
   const dirty = new Set<HTMLElement>();
   const indices = new Map<HTMLElement, number>();
-  let previous: ReturnType<typeof capture> | undefined;
+  const sources = new Map<HTMLElement, QuestionSources>();
+  const trees = new Map<HTMLElement, MutationObserver>();
+  let previous: Item[] = [];
+  let candidates: HTMLElement[] | undefined;
+  let visibilityChanged = true;
+  const options: MutationObserverInit = {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeOldValue: true,
+    attributeFilter: zhs ? [...questionAttributes, 'style'] : questionAttributes,
+  };
+
+  function entered(root: HTMLElement) {
+    candidates = undefined;
+    // A moved question could have changed while outside the observer's subtree.
+    if (indices.has(root)) dirty.add(root);
+  }
 
   function recordChanges(records: MutationRecord[]) {
-    if (!previous) return;
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
       if (!target) continue;
@@ -37,59 +77,117 @@ function watchList(layout: Layout, signal: AbortSignal) {
       const classChanged =
         attributeName === 'class' &&
         target.matches(selector) !== (oldValue?.split(/\s+/).includes(selector.slice(1)) ?? false);
-      const visibilityChanged =
-        (attributeName === 'hidden' || attributeName === 'aria-hidden') && containsQuestion(target);
-      const listChanged =
-        record.type === 'childList' &&
-        ([...record.addedNodes].some(containsQuestion) ||
-          [...record.removedNodes].some(containsQuestion));
-      if (classChanged || visibilityChanged || listChanged) {
-        previous = undefined;
-        dirty.clear();
-        indices.clear();
-        return;
+      if (classChanged) candidates = undefined;
+      if (record.type === 'childList') {
+        if ([...record.removedNodes].some(containsQuestion)) candidates = undefined;
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches(selector)) entered(node as HTMLElement);
+          if (node.firstElementChild) node.querySelectorAll<HTMLElement>(selector).forEach(entered);
+        }
       }
+      if (
+        (attributeName === 'hidden' ||
+          attributeName === 'aria-hidden' ||
+          (zhs && (attributeName === 'style' || attributeName === 'class'))) &&
+        containsQuestion(target)
+      )
+        visibilityChanged = true;
+      if (attributeName === 'style' || attributeName === 'aria-hidden') continue;
       const root = target.closest<HTMLElement>(selector);
       if (root && indices.has(root)) dirty.add(root);
     }
   }
 
+  function forget(root: HTMLElement) {
+    trees.get(root)?.disconnect();
+    trees.delete(root);
+    sources.delete(root);
+  }
+
+  function describe(root: HTMLElement): Item {
+    dirty.delete(root);
+    if (!zhs) return { root, title: questionVersion(root, layout) };
+    forget(root);
+    const inputs: QuestionSources = { trees: new Set(), hosts: new Set() };
+    const title = questionVersion(root, layout, inputs);
+    if (inputs.trees.size) {
+      const observer = new MutationObserver(() => dirty.add(root));
+      for (const tree of inputs.trees) observer.observe(tree, options);
+      trees.set(root, observer);
+    }
+    sources.set(root, inputs);
+    return { root, title };
+  }
+
   const observer = new MutationObserver(recordChanges);
-  observer.observe(document, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-    attributeOldValue: true,
-    attributeFilter: [
-      'data-id',
-      'id',
-      'class',
-      'src',
-      'data-src',
-      'hidden',
-      'aria-hidden',
-      'type',
-      'disabled',
-      'aria-disabled',
-      'readonly',
-      'contenteditable',
-    ],
-  });
-  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  observer.observe(document, options);
+  signal.addEventListener(
+    'abort',
+    () => {
+      observer.disconnect();
+      for (const observer of trees.values()) observer.disconnect();
+      trees.clear();
+      sources.clear();
+      dirty.clear();
+      indices.clear();
+      candidates = undefined;
+      previous = [];
+    },
+    { once: true },
+  );
+
+  // CSSOM and viewport changes have no synchronous mutation records. Probe
+  // visibility and external sources once per turn, sharing consecutive checks.
+  let probed = false;
+  function invalidate() {
+    probed = false;
+  }
+  if (zhs) {
+    // A click or input handler may switch questions between two synchronous writes.
+    for (const event of ['click', 'input', 'change']) {
+      document.addEventListener(event, invalidate, { capture: true, signal });
+    }
+  }
   return () => {
-    // Also detect synchronous changes before the observer callback has run.
     recordChanges(observer.takeRecords());
-    if (!previous) {
-      previous = capture(layout);
-      previous.forEach(({ root }, i) => indices.set(root, i));
-    } else if (dirty.size) {
-      let copy: typeof previous | undefined;
+    for (const [root, observer] of trees) {
+      if (observer.takeRecords().length) dirty.add(root);
+    }
+    const probe = zhs && (!probed || visibilityChanged || !candidates);
+    if (probe) {
+      if (!probed) queueMicrotask(invalidate);
+      probed = true;
+      const base = document.baseURI;
+      for (const [root, input] of sources) {
+        if (!dirty.has(root) && sourcesChanged(input, base)) dirty.add(root);
+      }
+    }
+
+    if (!candidates || visibilityChanged || probe) {
+      candidates ??= [...document.querySelectorAll<HTMLElement>(selector)];
+      const visible = roots(document, layout, candidates);
+      if (
+        visible.length !== previous.length ||
+        visible.some((root, i) => root !== previous[i]?.root)
+      ) {
+        previous = visible.map((root) => {
+          const i = indices.get(root);
+          return i === undefined ? describe(root) : previous[i]!;
+        });
+        indices.clear();
+        previous.forEach(({ root }, i) => indices.set(root, i));
+        for (const root of sources.keys()) if (!indices.has(root)) forget(root);
+      }
+      visibilityChanged = false;
+    }
+    if (dirty.size) {
+      let copy: Item[] | undefined;
       for (const root of dirty) {
-        const i = indices.get(root)!;
-        const old = previous[i]!;
-        const next = describe(root, layout);
-        if (old.title !== next.title) {
+        const i = indices.get(root);
+        if (i === undefined) continue;
+        const next = describe(root);
+        if (previous[i]!.title !== next.title) {
           copy ??= previous.slice();
           copy[i] = next;
         }
@@ -101,7 +199,7 @@ function watchList(layout: Layout, signal: AbortSignal) {
   };
 }
 
-function same(left: ReturnType<typeof capture>, right: ReturnType<typeof capture>) {
+function same(left: Item[], right: Item[]) {
   if (left === right) return true;
   return (
     left.length === right.length &&

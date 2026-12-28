@@ -29,10 +29,13 @@ function sameProblem(a: Problem, b: Problem) {
 export interface Coverage {
   total: number;
   filled: number;
+  blocker?: 'request' | 'review';
 }
 
-export function canSubmit({ total, filled }: Coverage, threshold: number) {
-  return total > 0 && filled > 0 && filled <= total && filled * 100 >= threshold * total;
+export function canSubmit({ total, filled, blocker }: Coverage, threshold: number) {
+  return (
+    !blocker && total > 0 && filled > 0 && filled <= total && filled * 100 >= threshold * total
+  );
 }
 
 // Re-read the controls at the decision point. Receiving a model suggestion
@@ -71,6 +74,7 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
   const saved = history.get(settings) ?? new WeakMap<HTMLElement, Saved>();
   history.set(settings, saved);
   let requested = false;
+  let suggested = 0;
   progress.log(`识别到 ${questions.length} 道题。`);
   if (!settings.apiKey) progress.log('请在设置中填写 API Key，保存后可开始答题。', 'warning');
   try {
@@ -108,6 +112,9 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
           requested = true;
           answer = await model.answer(problem, settings, signal);
         }
+        // A missing suggestion can be allowed by a partial threshold. Once
+        // suggested, an answer must remain verified through confirmation.
+        suggested++;
         ensureSameQuestion();
         suggestion = answer.values.join('、');
         const confirmed = await fillQuestion(question, answer, page, signal, ensureCurrent);
@@ -151,7 +158,12 @@ export async function answerQuestions(doc: Document, page: Window, layout: Layou
         if (ok) filled++;
         else progress.mark(id, 'review', '内容已变化，请重新核对。');
       }
-      return { filled, total: questions.length };
+      const blocker = model.hasRequestFailure(settings)
+        ? 'request'
+        : filled < suggested
+          ? 'review'
+          : undefined;
+      return { filled, total: questions.length, blocker };
     };
     const { filled, total } = count();
     progress.log(

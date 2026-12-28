@@ -15,11 +15,19 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
     args: ['--disable-extensions-except=' + path, '--load-extension=' + path],
   });
   let calls = 0;
+  let cancelled = 0;
   const credentials: string[] = [];
   const server = createServer(async (req, res) => {
     calls++;
     credentials.push(req.headers.authorization ?? '');
     req.resume();
+    // Hold later responses until the content script closes its worker port.
+    if (calls > 2) {
+      res.once('close', () => {
+        if (!res.writableEnded) cancelled++;
+      });
+      return;
+    }
     if (process.env.TEST_SLOW_MODEL && calls === 1)
       await new Promise((resolve) => setTimeout(resolve, 32000));
     res.end(
@@ -51,9 +59,11 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
       window.UE={getEditor:()=>({setContent:s=>document.body.dataset.answer=s,getContentTxt:()=>document.body.dataset.answer||''})};
       window.getTheNextQuestion=async n=>{document.body.dataset.next=n};
       </script>`
-            : url.href === urls.chapter
-              ? '<script>window.harness={events:[]}</script>' + nested.html
-              : nested.routes[url.pathname as keyof typeof nested.routes];
+            : url.href === urls.work
+              ? '<div class="questionLi"><h3>【简答题】暂停测试</h3><textarea tabindex="-1"></textarea></div>'
+              : url.href === urls.chapter
+                ? '<script>window.harness={events:[]}</script>' + nested.html
+                : nested.routes[url.pathname as keyof typeof nested.routes];
       if (!html) return route.abort();
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
@@ -96,6 +106,15 @@ test('unpacked Chrome extension persists settings, calls a model and accesses pa
     await page.goto(urls.chapter);
     await expect.poll(() => page.evaluate(() => window.harness.events)).toContain('draft');
     expect(credentials).toEqual(['Bearer test-only', 'Bearer test-only']);
+    await page.goto(urls.work);
+    await expect.poll(() => calls).toBe(3);
+    await tab(3);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cancelled).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls).toBe(4);
+    await page.goto(urls.course);
+    await expect.poll(() => cancelled).toBe(2);
   } finally {
     server.close();
     await context.close();

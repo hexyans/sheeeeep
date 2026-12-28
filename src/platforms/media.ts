@@ -1,5 +1,5 @@
 import { rates } from '../core/config.ts';
-import { UserError, waitFor } from '../core/async.ts';
+import { abortable, UserError, waitFor } from '../core/async.ts';
 import { check, type Task } from '../core/progress.ts';
 
 export async function playMedia(
@@ -74,16 +74,14 @@ export async function playMedia(
   };
   // Wake the same loop on pause, so cancellation and retry checks still apply.
   const waitForUpdate = () =>
-    new Promise<void>((resolve) => {
-      const wake = () => {
-        clearTimeout(timer);
-        media.removeEventListener('pause', wake);
-        signal.removeEventListener('abort', wake);
-        resolve();
-      };
+    abortable<void>(signal, (resolve) => {
+      const wake = () => resolve();
       const timer = setTimeout(wake, media.paused ? Math.min(500, nextPlay - Date.now()) : 500);
       media.addEventListener('pause', wake);
-      signal.addEventListener('abort', wake, { once: true });
+      return () => {
+        clearTimeout(timer);
+        media.removeEventListener('pause', wake);
+      };
     });
   media.addEventListener('ended', onEnd);
   signal.addEventListener('abort', stop, { once: true });

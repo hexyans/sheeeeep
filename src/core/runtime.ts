@@ -16,6 +16,6 @@ export function getEditor(page: Window, name: string) {
   return (page as Window & { UE?: { getEditor?(name: string): Editor } }).UE?.getEditor?.(name);
 }
 
-export function pageMethod(page: Window, name: string) {
+export function pageMethod(page: Window, name: string, _signal: AbortSignal) {
   return Reflect.get(page, name);
 }

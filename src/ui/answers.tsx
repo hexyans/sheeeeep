@@ -1,6 +1,6 @@
 import { Component } from 'preact';
-import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { needsReview, type Row, type Totals } from '../core/progress.ts';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { needsReview, type Row, type Snapshot, type Totals } from '../core/progress.ts';
 import { Icon } from './icons.tsx';
 
 const statuses: Record<Row['status'], string> = {
@@ -49,8 +49,31 @@ class AnswerLine extends Component<LineProps> {
   }
 }
 
+interface ChunkProps {
+  rows: readonly Row[];
+  first: number;
+  matches: number[];
+  onLocate: (index: number) => void;
+}
+
+class AnswerChunk extends Component<ChunkProps> {
+  shouldComponentUpdate(next: ChunkProps) {
+    return (
+      next.rows !== this.props.rows ||
+      next.first !== this.props.first ||
+      next.matches !== this.props.matches ||
+      next.onLocate !== this.props.onLocate
+    );
+  }
+  render({ rows, first, matches, onLocate }: ChunkProps) {
+    return matches.map((i) => (
+      <AnswerLine key={i} row={rows[i]!} index={first + i} onLocate={onLocate} />
+    ));
+  }
+}
+
 interface AnswersProps {
-  rows: Row[];
+  chunks: Snapshot['chunks'];
   totals: Totals;
   visible: boolean;
   enabled: boolean;
@@ -58,7 +81,7 @@ interface AnswersProps {
   retry: () => void;
 }
 
-export function Answers({ rows, totals, visible, enabled, locate, retry }: AnswersProps) {
+export function Answers({ chunks, totals, visible, enabled, locate, retry }: AnswersProps) {
   const [review, setReview] = useState(false);
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
@@ -78,13 +101,13 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
     return () => clearTimeout(id);
   }, [notice]);
   useLayoutEffect(() => {
-    if (!rows.length) {
+    if (!totals.total) {
       setQuery('');
       setReview(false);
       y.current = 0;
       setNotice('');
     }
-  }, [rows.length]);
+  }, [totals.total]);
   useLayoutEffect(() => {
     if (visible && scroll.current) scroll.current.scrollTop = y.current;
   }, [visible]);
@@ -92,8 +115,30 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
     y.current = 0;
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [query, review]);
+  const term = query.trim().toLocaleLowerCase();
+  // Only refilter a changed chunk. Clearing the query discards the previous index.
+  const matchesFor = useMemo(() => {
+    const cache = new WeakMap<readonly Row[], number[]>();
+    return (rows: readonly Row[]) => {
+      const cached = cache.get(rows);
+      if (cached) return cached;
+      const matches: number[] = [];
+      rows.forEach((row, i) => {
+        if (review && !needsReview(row)) return;
+        if (
+          term &&
+          !row.title.toLocaleLowerCase().includes(term) &&
+          !row.result.toLocaleLowerCase().includes(term)
+        )
+          return;
+        matches.push(i);
+      });
+      cache.set(rows, matches);
+      return matches;
+    };
+  }, [review, term]);
   if (!visible) return null;
-  if (!rows.length)
+  if (!totals.total)
     return (
       <div class="empty">
         <span class="empty-icon">
@@ -108,17 +153,16 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
       </div>
     );
 
-  const term = query.trim().toLocaleLowerCase();
-  const shown: number[] = [];
-  rows.forEach((row, i) => {
-    if (review && !needsReview(row)) return;
-    if (
-      term &&
-      !row.title.toLocaleLowerCase().includes(term) &&
-      !row.result.toLocaleLowerCase().includes(term)
-    )
-      return;
-    shown.push(i);
+  let count = 0;
+  let offset = 0;
+  const shown = chunks.map((rows) => {
+    const first = offset;
+    offset += rows.length;
+    const matches = matchesFor(rows);
+    count += matches.length;
+    return matches.length ? (
+      <AnswerChunk key={first} rows={rows} first={first} matches={matches} onLocate={locateRow} />
+    ) : null;
   });
   return (
     <>
@@ -151,7 +195,7 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
               if (e.key === 'Escape' && !e.isComposing) setQuery('');
             }}
           />
-          {(review || term) && <span class="hits">{shown.length} 项</span>}
+          {(review || term) && <span class="hits">{count} 项</span>}
           {query && (
             <button
               class="icon"
@@ -176,7 +220,7 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
           if (e.currentTarget.clientHeight) y.current = e.currentTarget.scrollTop;
         }}
       >
-        {!shown.length && (
+        {!count && (
           <div class="empty">
             <Icon name="search" />
             <strong>{term ? '没有匹配的题目' : '当前没有需要核对的题目。'}</strong>
@@ -191,9 +235,7 @@ export function Answers({ rows, totals, visible, enabled, locate, retry }: Answe
             </button>
           </div>
         )}
-        {shown.map((index) => (
-          <AnswerLine key={index} row={rows[index]!} index={index} onLocate={locateRow} />
-        ))}
+        {shown}
       </div>
       <footer>
         <span class="note" aria-live="polite">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Progress, initialSnapshot, summarize } from '../src/core/progress.ts';
+import { Progress, initialSnapshot, summarize, type Row } from '../src/core/progress.ts';
 import { canSubmit } from '../src/questions/run.ts';
 
 test('the threshold tracks verified fields, never zero or impossible coverage', () => {
@@ -27,10 +27,10 @@ test('bounded log history and cancellation preserve finished rows', () => {
   progress.mark(start + 1, 'asking');
   progress.stopPending();
   assert.deepEqual(
-    current.rows.map((r) => r.status),
+    current.chunks.flat().map((r) => r.status),
     ['filled', 'stopped', 'stopped'],
   );
-  assert.equal(before.rows.length, 0);
+  assert.equal(before.chunks.length, 0);
   progress.clearLogs();
   assert.equal(current.logs.length, 0);
   progress.clearRows();
@@ -46,7 +46,7 @@ test('answer summary counts every state once and drops old locators when a page 
   progress.mark(3, 'failed');
   progress.mark(4, 'stopped');
   progress.mark(5, 'review');
-  assert.deepEqual(summarize(state.rows), {
+  assert.deepEqual(state.totals, {
     total: 6,
     filled: 1,
     review: 3,
@@ -57,13 +57,83 @@ test('answer summary counts every state once and drops old locators when a page 
   assert.equal(progress.locate(1), null);
   progress.clearRows();
   assert.equal(progress.locate(0), null);
-  assert.deepEqual(summarize(state.rows), {
+  assert.deepEqual(state.totals, {
     total: 0,
     filled: 0,
     review: 0,
     pending: 0,
     asking: 0,
   });
+});
+
+test('incremental counts match a full recount across batches, overlapping queries and resets', () => {
+  let state = initialSnapshot();
+  const progress = new Progress((next) => {
+    state = next;
+    assert.deepEqual(state.totals, summarize(state.chunks.flat()));
+  });
+  const statuses: Row['status'][] = ['waiting', 'asking', 'review', 'failed', 'filled', 'stopped'];
+  for (let round = 0; round < 3; round++) {
+    assert.equal(progress.append(['first'], '', [() => 1]), 0);
+    const batch = Array.from({ length: 173 }, (_, i) => 'Q' + i);
+    assert.equal(progress.append(batch, 'missing', [() => 2]), 1);
+    assert.equal(progress.append(['last']), 174);
+    assert.equal(progress.locate(1), 2);
+    progress.mark(174, 'asking');
+    progress.mark(2, 'asking');
+    assert.equal(state.totals.asking, 175);
+    progress.mark(174, 'filled', 'B');
+    assert.equal(state.totals.asking, 3);
+    progress.mark(174, 'filled', 'C');
+    assert.equal(state.chunks.flat()[174]?.result, 'C');
+    for (let i = 0; i < 500; i++) {
+      progress.mark((i * 67 + round) % 175, statuses[i % statuses.length]!, String(i));
+      if (i % 127 === 0) progress.stopPending();
+    }
+    progress.stopPending();
+    assert.equal(state.totals.pending, 0);
+    assert.equal(state.totals.asking, 0);
+    progress.mark(101, 'asking');
+    progress.clearRows();
+    assert.equal(progress.locate(1), null);
+    assert.deepEqual(state, initialSnapshot());
+  }
+});
+
+test('a large list shares unchanged chunks and rows without mutating published snapshots', () => {
+  let state = initialSnapshot();
+  const progress = new Progress((next) => (state = next));
+  const titles = Array.from({ length: 10000 }, (_, i) => 'Q' + i);
+  progress.append(titles, 'unavailable');
+  const before = state;
+  const index = 7654;
+  progress.mark(index, 'asking');
+  const asking = state;
+  const changed = asking.chunks.filter((chunk, i) => chunk !== before.chunks[i]);
+  assert.equal(changed.length, 1);
+  assert.ok(changed[0]!.length <= 128);
+  const oldRows = before.chunks.flat();
+  const rows = asking.chunks.flat();
+  assert.equal(oldRows[index]?.status, 'failed');
+  assert.equal(before.totals.review, 10000);
+  assert.equal(rows[index]?.title, titles[index]);
+  assert.equal(rows[index]?.status, 'asking');
+  assert.equal(rows.filter((row, i) => row !== oldRows[i]).length, 1);
+  for (const invalid of [-1, 10000, 0.5, NaN]) progress.mark(invalid, 'filled');
+  progress.mark(index, 'asking');
+  assert.equal(state, asking);
+  progress.stopPending();
+  assert.equal(state.chunks.filter((chunk, i) => chunk !== asking.chunks[i]).length, 1);
+  assert.equal(asking.totals.asking, index + 1);
+  assert.equal(asking.chunks.flat()[index]?.status, 'asking');
+  assert.equal(state.chunks.flat()[index]?.status, 'stopped');
+  const stopped = state;
+  progress.stopPending();
+  assert.equal(state, stopped);
+  progress.append(['another']);
+  assert.equal(stopped.chunks.flat().length, titles.length);
+  assert.equal(state.chunks.flat().at(-1)?.title, 'another');
+  assert.deepEqual(state.totals, summarize(state.chunks.flat()));
 });
 
 test('playback snapshots only notify on changes and reset with their chapter', () => {

@@ -33,7 +33,16 @@ test('unrelated activity does not rescan a 150-question document or render the h
   expect(after.hidden).toBe(0);
   await openTab(page, '答题');
   await expect(page.locator('.result')).toHaveCount(150);
-  await page.getByLabel('搜索题目或答案').fill('静态题目 150');
+  const search = page.getByLabel('搜索题目或答案');
+  await search.fill('静态题目 12');
+  await expect(page.locator('.number')).toHaveText([
+    '12',
+    ...Array.from({ length: 10 }, (_, i) => String(120 + i)),
+  ]);
+  await expect(page.locator('.hits')).toHaveText('11 项');
+  await page.getByRole('button', { name: '定位第 129 题' }).click();
+  await expect(page.locator('.questionLi').nth(128)).toBeInViewport();
+  await search.fill('静态题目 150');
   await expect(page.locator('.result')).toHaveCount(1);
   await expect(page.locator('.number')).toHaveText('150');
   await page.getByRole('button', { name: '清除搜索' }).click();

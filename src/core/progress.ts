@@ -1,4 +1,5 @@
 import type { Settings } from './config.ts';
+import { childController } from './async.ts';
 import type { Model } from '../models/client.ts';
 
 export type Level = 'info' | 'success' | 'warning' | 'error';
@@ -11,17 +12,27 @@ export interface LogEntry {
 }
 
 export interface Row {
-  title: string;
-  status: 'waiting' | 'asking' | 'filled' | 'review' | 'failed' | 'stopped';
-  result: string;
+  readonly title: string;
+  readonly status: 'waiting' | 'asking' | 'filled' | 'review' | 'failed' | 'stopped';
+  readonly result: string;
 }
 
 export function needsReview(row: Row) {
   return row.status === 'review' || row.status === 'failed' || row.status === 'stopped';
 }
 
-export function summarize(rows: Row[]) {
-  const totals = { total: rows.length, filled: 0, review: 0, pending: 0, asking: 0 };
+function category(row: Row) {
+  return row.status === 'filled' ? 'filled' : needsReview(row) ? 'review' : 'pending';
+}
+
+function emptyTotals() {
+  return { total: 0, filled: 0, review: 0, pending: 0, asking: 0 };
+}
+export type Totals = ReturnType<typeof emptyTotals>;
+
+export function summarize(rows: readonly Row[]) {
+  const totals = emptyTotals();
+  totals.total = rows.length;
   rows.forEach((row, index) => {
     if (row.status === 'filled') totals.filled++;
     else if (needsReview(row)) totals.review++;
@@ -32,7 +43,6 @@ export function summarize(rows: Row[]) {
   });
   return totals;
 }
-export type Totals = ReturnType<typeof summarize>;
 
 export interface Stage {
   label: string;
@@ -45,11 +55,15 @@ export interface Stage {
 export interface Snapshot {
   stage: Stage | null;
   logs: LogEntry[];
-  rows: Row[];
+  chunks: readonly (readonly Row[])[];
+  totals: Totals;
 }
 
+// Only the tail may be short. A mark copies the chunk index and one small chunk.
+const chunkSize = 64;
+
 export function initialSnapshot(): Snapshot {
-  return { logs: [], rows: [], stage: null };
+  return { logs: [], chunks: [], totals: emptyTotals(), stage: null };
 }
 
 // Progress crosses into the panel as plain text. No page nodes, credentials
@@ -58,6 +72,7 @@ export class Progress {
   private state = initialSnapshot();
   private id = 0;
   private targets = new Map<number, () => number | null>();
+  private asking = new Set<number>();
   locate(index: number) {
     return this.targets.get(index)?.() ?? null;
   }
@@ -84,7 +99,8 @@ export class Progress {
 
   clearRows() {
     this.targets.clear();
-    this.update({ rows: [], stage: null });
+    this.asking.clear();
+    this.update({ chunks: [], totals: emptyTotals(), stage: null });
   }
 
   setStage(stage: Stage | null) {
@@ -104,30 +120,72 @@ export class Progress {
   }
 
   append(titles: string[], unavailable = '', targets: Array<() => number | null> = []) {
-    const start = this.state.rows.length;
+    const start = this.state.totals.total;
+    if (!titles.length) return start;
     targets.forEach((target, i) => this.targets.set(start + i, target));
-    const rows = titles.map((title): Row => ({
-      title,
-      status: unavailable ? 'failed' : 'waiting',
-      result: unavailable,
-    }));
-    this.update({ rows: [...this.state.rows, ...rows] });
+    const chunks = this.state.chunks.slice();
+    let i = 0;
+    while (i < titles.length) {
+      const part = Math.floor((start + i) / chunkSize);
+      const chunk = chunks[part]?.slice() ?? [];
+      while (i < titles.length && chunk.length < chunkSize) {
+        chunk.push({
+          title: titles[i]!,
+          status: unavailable ? 'failed' : 'waiting',
+          result: unavailable,
+        });
+        i++;
+      }
+      chunks[part] = chunk;
+    }
+    const totals = { ...this.state.totals };
+    totals.total += titles.length;
+    totals[unavailable ? 'review' : 'pending'] += titles.length;
+    this.update({ chunks, totals });
     return start;
   }
 
   mark(index: number, status: Row['status'], result = '') {
-    const rows = this.state.rows.slice();
-    if (!rows[index]) return;
-    rows[index] = { ...rows[index], status, result };
-    this.update({ rows });
+    const part = Math.floor(index / chunkSize);
+    const offset = index % chunkSize;
+    const original = this.state.chunks[part];
+    const before = original?.[offset];
+    if (!original || !before || (status === before.status && result === before.result)) return;
+
+    const next = { ...before, status, result };
+    const chunks = this.state.chunks.slice();
+    const chunk = original.slice();
+    chunk[offset] = next;
+    chunks[part] = chunk;
+    const totals = { ...this.state.totals };
+    totals[category(before)]--;
+    totals[category(next)]++;
+    // As in summarize(), the highest active question number wins.
+    if (status === 'asking') {
+      this.asking.add(index + 1);
+      totals.asking = Math.max(totals.asking, index + 1);
+    } else if (before.status === 'asking') {
+      this.asking.delete(index + 1);
+      if (totals.asking === index + 1) {
+        totals.asking = 0;
+        for (const number of this.asking) totals.asking = Math.max(totals.asking, number);
+      }
+    }
+    this.update({ chunks, totals });
   }
 
   stopPending() {
-    if (!this.state.rows.some((row) => row.status === 'waiting' || row.status === 'asking')) return;
+    const { totals, chunks } = this.state;
+    if (!totals.pending) return;
+    this.asking.clear();
+    const pending = (row: Row) => category(row) === 'pending';
     this.update({
-      rows: this.state.rows.map((row) =>
-        row.status === 'asking' || row.status === 'waiting' ? { ...row, status: 'stopped' } : row,
+      chunks: chunks.map((chunk) =>
+        chunk.some(pending)
+          ? chunk.map((row) => (pending(row) ? { ...row, status: 'stopped' } : row))
+          : chunk,
       ),
+      totals: { ...totals, review: totals.review + totals.pending, pending: 0, asking: 0 },
     });
   }
 }
@@ -138,6 +196,25 @@ export interface Task {
   signal: AbortSignal;
   progress: Progress;
   current(): boolean;
+}
+
+// A response can observe a temporary route or frame change between polling
+// ticks. Once stale, a task must stay cancelled even if its page returns.
+export function childTask(parent: Task, matches: () => boolean) {
+  const controller = childController(parent.signal);
+  const { signal } = controller;
+  const cancel = () => controller.abort();
+  const task: Task = {
+    ...parent,
+    signal,
+    current() {
+      if (signal.aborted) return false;
+      if (parent.current() && matches()) return true;
+      cancel();
+      return false;
+    },
+  };
+  return { task, cancel };
 }
 
 export function check(task: Task) {

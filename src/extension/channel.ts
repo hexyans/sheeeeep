@@ -1,3 +1,5 @@
+import { abortable } from '../core/async.ts';
+
 // Only page operations cross worlds. Never expose extension messaging or storage here.
 export const channel = 'sheeeeep:page';
 export interface Command {
@@ -24,13 +26,24 @@ function dispatch(
   }
   const reply = channel + ':' + ++sequence;
   function read(event: Event) {
-    receive(JSON.parse((event as CustomEvent).detail).value);
+    let value: unknown;
+    try {
+      value = JSON.parse((event as CustomEvent).detail).value;
+    } catch {
+      // A malformed page reply cannot confirm an action.
+    }
+    receive(value);
   }
+  const detail = JSON.stringify({ ...command, path, reply });
+  const remove = () => document.removeEventListener(reply, read);
   document.addEventListener(reply, read, { once: true });
-  document.dispatchEvent(
-    new CustomEvent(channel, { detail: JSON.stringify({ ...command, path, reply }) }),
-  );
-  return () => document.removeEventListener(reply, read);
+  try {
+    document.dispatchEvent(new CustomEvent(channel, { detail }));
+    return remove;
+  } catch (error) {
+    remove();
+    throw error;
+  }
 }
 
 export function callPage(
@@ -47,16 +60,14 @@ export function callPage(
   return result;
 }
 
-export function runAction(page: Window, name: string, value: unknown[]) {
-  return new Promise<boolean>((resolve) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const remove = dispatch(page, { operation: 'action', name, value }, (v) => {
-      clearTimeout(timer);
-      resolve(v === true);
-    });
-    timer = setTimeout(() => {
-      remove();
-      resolve(false);
-    }, 15000);
-  });
+export async function runAction(page: Window, name: string, value: unknown[], signal: AbortSignal) {
+  signal.throwIfAborted();
+  try {
+    return await abortable<boolean>(signal, (resolve) =>
+      dispatch(page, { operation: 'action', name, value }, (v) => resolve(v === true)),
+    );
+  } catch (error) {
+    if (signal.aborted) return false;
+    throw error;
+  }
 }

@@ -1,9 +1,51 @@
-import { UserError } from '../core/async.ts';
+import { abortable, messageOf, UserError } from '../core/async.ts';
 import type { Request } from '../core/gm.ts';
 import { isCourseImage } from '../core/routes.ts';
 import type { Problem } from '../questions/answers.ts';
 
 const limit = 10 * 1024 * 1024;
+
+export class ImageRequestError extends UserError {}
+
+// Enforce the limit while reading, including chunked and compressed responses.
+export async function readImageBlob(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) return new Blob();
+  const parts: BlobPart[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(parts);
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        return null;
+      }
+      parts.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export function imageDataUrl(blob: Blob, signal: AbortSignal) {
+  return abortable<string>(signal, (resolve, reject) => {
+    const reader = new FileReader();
+    const fail = () => reject(new UserError('图片读取失败。'));
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reader.onabort = fail;
+    try {
+      reader.readAsDataURL(blob);
+    } catch {
+      fail();
+    }
+    return (cancelled) => {
+      reader.onload = reader.onerror = reader.onabort = null;
+      if (cancelled) reader.abort();
+    };
+  });
+}
 
 function imageType(header: Uint8Array) {
   const bytes = String.fromCharCode(...header);
@@ -35,7 +77,9 @@ async function download(url: URL, request: Request, signal: AbortSignal) {
   if (url.protocol === 'blob:') {
     const res = await fetch(url, { signal });
     if (!res.ok) throw new UserError('无法读取题目图片。');
-    return res.blob();
+    const blob = await readImageBlob(res);
+    if (!blob) throw new UserError('单张图片超过 10 MiB。');
+    return blob;
   }
   const res = await request(
     { method: 'GET', url: url.href, timeout: 20000, responseType: 'blob' },
@@ -52,16 +96,14 @@ async function convertImage(source: string, origin: string, request: Request, si
   if (source.startsWith('data:')) return inlineImage(source);
   const url = new URL(source);
   if (!isCourseImage(url, origin)) throw new UserError('图片来源不受支持，请手动处理。');
-  const blob = await download(url, request, signal);
+  const blob = await download(url, request, signal).catch((error) => {
+    signal.throwIfAborted();
+    throw new ImageRequestError(messageOf(error, '图片下载失败，请检查网络。'));
+  });
+  signal.throwIfAborted();
   if (blob.size > limit) throw new UserError('单张图片超过 10 MiB。');
   const type = imageType(new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
-  signal.throwIfAborted();
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new UserError('图片读取失败。'));
-    reader.readAsDataURL(new Blob([blob], { type }));
-  });
+  const data = await imageDataUrl(new Blob([blob], { type }), signal);
   return { url: data, size: blob.size };
 }
 

@@ -1,4 +1,5 @@
-import { check, type Task } from '../core/progress.ts';
+import { abortable } from '../core/async.ts';
+import { check, childTask, type Task } from '../core/progress.ts';
 
 type Kind = 'work' | 'audio' | 'video' | 'document' | 'book';
 
@@ -104,25 +105,23 @@ export function scanFrames(page: Page) {
 // A nested task can navigate independently of the main chapter iframe.
 export async function runInFrame<T>(frame: Frame, task: Task, run: (task: Task) => Promise<T>) {
   check(task);
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  const current = () =>
-    task.current() &&
-    !task.signal.aborted &&
-    frame.element.isConnected &&
-    content(frame.element) === frame.doc &&
-    frame.element.src === frame.src;
-  const timer = setInterval(() => {
-    if (!current()) abort();
-  }, 250);
-  task.signal.addEventListener('abort', abort, { once: true });
+  const { task: child, cancel } = childTask(
+    task,
+    () =>
+      frame.element.isConnected &&
+      content(frame.element) === frame.doc &&
+      frame.element.src === frame.src,
+  );
   try {
-    const child = { ...task, signal: controller.signal, current };
     check(child);
-    return await run(child);
+    const result = await abortable<T>(child.signal, (resolve, reject) => {
+      void run(child).then(resolve, reject);
+      const timer = setInterval(child.current, 250);
+      return () => clearInterval(timer);
+    });
+    check(child);
+    return result;
   } finally {
-    clearInterval(timer);
-    task.signal.removeEventListener('abort', abort);
-    abort();
+    cancel();
   }
 }

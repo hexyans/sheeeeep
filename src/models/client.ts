@@ -1,8 +1,14 @@
 import { UserError } from '../core/async.ts';
 import { completionsUrl, SettingsError, validateSettings, type Settings } from '../core/config.ts';
 import type { Request } from '../core/gm.ts';
-import { label, parseAnswer, typeNames, type Problem } from '../questions/answers.ts';
-import { prepareImages } from './images.ts';
+import {
+  AnswerFormatError,
+  label,
+  parseAnswer,
+  typeNames,
+  type Problem,
+} from '../questions/answers.ts';
+import { ImageRequestError, prepareImages } from './images.ts';
 
 function prompt(problem: Problem) {
   const { kind, stem, options, blanks, images } = problem;
@@ -47,12 +53,16 @@ function httpError(status: number) {
 }
 
 export function createModel(request: Request) {
-  // One run may include several independent work frames. Stop requests for
-  // this settings snapshot across all of them until a new run is started.
-  const blocked = new WeakMap<Settings, ProviderUnavailable>();
+  // A failed request affects all work frames in this run. Only provider
+  // blocks stop further requests; transient failures still allow drafts.
+  const failures = new WeakMap<Settings, ProviderUnavailable | null>();
+  function recordFailure(settings: Settings, error: unknown) {
+    if (!failures.get(settings))
+      failures.set(settings, error instanceof ProviderUnavailable ? error : null);
+  }
   async function complete(input: Settings, signal: AbortSignal, problem?: Problem) {
     signal.throwIfAborted();
-    const failure = blocked.get(input);
+    const failure = failures.get(input);
     if (problem && failure) throw failure;
     const settings = validateSettings(input);
     if (!settings.apiKey) throw new SettingsError('apiKey', '请先在设置中填写 API Key。');
@@ -71,50 +81,67 @@ export function createModel(request: Request) {
       });
     messages.push({ role: 'user', content });
     signal.throwIfAborted();
-    const response = await request(
-      {
-        method: 'POST',
-        url,
-        timeout: 90000,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.apiKey}` },
-        data: JSON.stringify({
-          model: settings.model,
-          messages,
-          temperature: 0,
-          stream: false,
-          ...reasoning(settings, url),
-        }),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (response.status < 200 || response.status >= 300) {
-      const error = httpError(response.status);
-      if (problem && error instanceof ProviderUnavailable) blocked.set(input, error);
+    try {
+      const response = await request(
+        {
+          method: 'POST',
+          url,
+          timeout: 90000,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${settings.apiKey}`,
+          },
+          data: JSON.stringify({
+            model: settings.model,
+            messages,
+            temperature: 0,
+            stream: false,
+            ...reasoning(settings, url),
+          }),
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (response.status < 200 || response.status >= 300) throw httpError(response.status);
+      let raw: unknown;
+      try {
+        raw = JSON.parse(response.responseText || '')?.choices?.[0]?.message?.content;
+      } catch {
+        throw new UserError('端点没有返回有效的 JSON，请核对地址。');
+      }
+      const readable =
+        typeof raw === 'string'
+          ? raw.trim()
+          : Array.isArray(raw) &&
+            raw.some(
+              (part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim(),
+            );
+      if (!readable) {
+        throw new UserError('模型未返回消息，请检查是否支持 Chat Completions。');
+      }
+      return raw;
+    } catch (error) {
+      if (problem && !signal.aborted) recordFailure(input, error);
       throw error;
     }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(response.responseText || '')?.choices?.[0]?.message?.content;
-    } catch {
-      throw new UserError('端点没有返回有效的 JSON，请核对地址。');
-    }
-    const readable =
-      typeof raw === 'string'
-        ? raw.trim()
-        : Array.isArray(raw) &&
-          raw.some(
-            (part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim(),
-          );
-    if (!readable) {
-      throw new UserError('模型未返回消息，请检查是否支持 Chat Completions。');
-    }
-    return raw;
   }
   return {
+    hasRequestFailure(settings: Settings) {
+      return failures.has(settings);
+    },
     async answer(problem: Problem, settings: Settings, signal: AbortSignal) {
-      const raw = await complete(settings, signal, problem);
-      return parseAnswer(raw, problem, settings.similarity);
+      try {
+        const raw = await complete(settings, signal, problem);
+        signal.throwIfAborted();
+        return parseAnswer(raw, problem, settings.similarity);
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          (error instanceof AnswerFormatError || error instanceof ImageRequestError)
+        )
+          recordFailure(settings, error);
+        throw error;
+      }
     },
     async test(settings: Settings, signal: AbortSignal) {
       await complete(settings, signal);
