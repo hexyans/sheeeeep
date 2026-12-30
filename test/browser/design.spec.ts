@@ -153,22 +153,25 @@ test('the theme picker shows a focus ring for keyboard navigation but not mouse 
   await visit({ url: urls.course, enabled: false });
   const picker = page.locator('.icon-select');
   const mode = page.getByLabel('外观模式');
+  const resume = page.getByRole('button', { name: '继续' });
+
+  // Check Tab order before opening the native menu, which can consume Tab on Linux.
+  await resume.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(mode).toBeFocused();
+  await expect(picker).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Tab');
+  await expect(resume).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(mode).toBeFocused();
+
   await mode.hover();
   await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await mode.click();
   await mode.selectOption('dark');
   await page.mouse.move(0, 0);
+  await expect(mode).toHaveValue('dark');
   await expect(mode).toBeFocused();
-  await expect(picker).toHaveCSS('outline-style', 'none');
-
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '继续' })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(mode).toBeFocused();
-  await expect(picker).toHaveCSS('outline-style', 'solid');
-
-  await mode.click();
-  await mode.selectOption('auto');
   await expect(picker).toHaveCSS('outline-style', 'none');
 });
 
