@@ -7,4 +7,4 @@ await copyFile('site/preview.js', 'dist/preview.js');
 await copyFile('site/sheep.svg', 'dist/sheep.svg');
 await copyFile('docs/preview.png', 'dist/preview.png');
 const template = await readFile('site/index.html', 'utf8');
-await writeFile('dist/index.html', template.replace('{{version}}', pkg.version));
+await writeFile('dist/index.html', template.replaceAll('{{version}}', pkg.version));

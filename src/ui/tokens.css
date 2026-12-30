@@ -34,10 +34,10 @@
   --wash: #eff2f7;
   --line: #e2e7ef;
   --border: #cbd2df;
-  --accent: #2d56cc;
-  --accent-hover: #2044ae;
+  --accent: #36383e;
+  --accent-hover: #202126;
   --on-accent: #fff;
-  --active: #e8efff;
+  --active: #efeff1;
   --positive: #127457;
   --setup-ink: #6c7685;
   --warn: #924b09;
@@ -79,6 +79,8 @@
   --log-gap: var(--gap-row);
   --size-icon: var(--space-4);
   --size-icon-inline: 13px;
+  /* Trim the empty edges of the 13px playback icons so the button pads the visible strokes. */
+  --playback-icon-margin: -3px -2px;
   --size-icon-action: 14px;
   --size-icon-window: 18px;
   --size-icon-empty: 22px;
@@ -111,10 +113,10 @@
   --wash: #252b37;
   --line: #363e4d;
   --border: #4b5569;
-  --accent: #a2beff;
-  --accent-hover: #bfd2ff;
-  --on-accent: #112653;
-  --active: #283c65;
+  --accent: #e4e5e8;
+  --accent-hover: #fff;
+  --on-accent: #202126;
+  --active: #3b3e45;
   --positive: #7bd9b9;
   --setup-ink: var(--sub);
   --warn: #ffc07b;

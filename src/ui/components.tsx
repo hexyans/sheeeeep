@@ -4,6 +4,7 @@ import type {
   ComponentProps,
   InputHTMLAttributes,
   SelectHTMLAttributes,
+  TargetedEvent,
 } from 'preact';
 import { useRef } from 'preact/hooks';
 import Sheep from '../../site/sheep.svg';
@@ -114,6 +115,11 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input class="control" {...props} />;
 }
 
+// Chromium can match :focus-visible on a native select even after a mouse click.
+function updateSelectFocus(event: TargetedEvent<HTMLLabelElement>) {
+  event.currentTarget.toggleAttribute('data-pointer', event.type === 'pointerdown');
+}
+
 export function Select({
   icon,
   title,
@@ -121,7 +127,13 @@ export function Select({
 }: SelectHTMLAttributes<HTMLSelectElement> & { icon?: IconName }) {
   if (!icon) return <select class="control" title={title} {...props} />;
   return (
-    <label class="icon-select" title={title}>
+    <label
+      class="icon-select"
+      title={title}
+      onPointerDown={updateSelectFocus}
+      onKeyDown={updateSelectFocus}
+      onFocusOut={updateSelectFocus}
+    >
       <Icon name={icon} />
       <select {...props} />
     </label>

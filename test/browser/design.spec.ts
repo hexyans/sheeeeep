@@ -145,6 +145,56 @@ test('the tab strip keeps its outline and gives only the current tab a grey fill
   }
 });
 
+test('the theme picker shows a focus ring for keyboard navigation but not mouse selection', async ({
+  page,
+  visit,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await visit({ url: urls.course, enabled: false });
+  const picker = page.locator('.icon-select');
+  const mode = page.getByLabel('外观模式');
+  await mode.hover();
+  await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await mode.click();
+  await mode.selectOption('dark');
+  await page.mouse.move(0, 0);
+  await expect(mode).toBeFocused();
+  await expect(picker).toHaveCSS('outline-style', 'none');
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: '继续' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(mode).toBeFocused();
+  await expect(picker).toHaveCSS('outline-style', 'solid');
+
+  await mode.click();
+  await mode.selectOption('auto');
+  await expect(picker).toHaveCSS('outline-style', 'none');
+});
+
+test('the resume button balances the visible play icon and label in both panel sizes', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.course, enabled: false });
+  const resume = page.getByRole('button', { name: '继续' });
+  for (const toggle of ['最小化', '展开面板']) {
+    const [left, right] = await resume.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const path = button.querySelector('path')!;
+      const stroke = parseFloat(getComputedStyle(path).strokeWidth) * path.getScreenCTM()!.a;
+      const label = document.createRange();
+      label.selectNodeContents(button.lastChild!);
+      return [
+        path.getBoundingClientRect().left - stroke / 2 - box.left,
+        box.right - label.getBoundingClientRect().right,
+      ] as const;
+    });
+    expect(Math.abs(left - right)).toBeLessThan(1);
+    await page.getByRole('button', { name: toggle }).click();
+  }
+});
+
 test('a wider system font leaves the version and header controls fully visible', async ({
   page,
   visit,

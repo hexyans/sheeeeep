@@ -46,8 +46,7 @@ footer .button svg,
   width: var(--size-icon-action);
   height: var(--size-icon-action);
 }
-:focus-visible,
-.icon-select:focus-within {
+:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
@@ -101,8 +100,7 @@ a.link {
   background: var(--surface);
   box-shadow: inset 0 0 0 var(--stroke) var(--border);
 }
-:is(.icon, .plain, .secondary):hover:enabled,
-.icon-select:hover {
+:is(.icon, .plain, .secondary):hover:enabled {
   color: var(--ink);
   background: var(--wash);
 }
@@ -217,6 +215,12 @@ input::placeholder {
 .icon-select {
   position: relative;
   touch-action: manipulation;
+}
+.icon-select:hover {
+  color: var(--ink);
+}
+.icon-select:focus-within:not([data-pointer]) {
+  outline: var(--focus-ring);
 }
 .icon-select select {
   position: absolute;

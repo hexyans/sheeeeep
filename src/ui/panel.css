@@ -148,7 +148,10 @@ h2 {
   border-radius: var(--radius-surface);
 }
 .head-actions :is(.pause, .resume) {
-  padding-inline: var(--gap-label);
+  padding-inline: var(--space-2);
+}
+.head-actions :is(.pause, .resume) svg {
+  margin-inline: var(--playback-icon-margin);
 }
 .body,
 [role='tabpanel'],
