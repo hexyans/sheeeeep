@@ -349,13 +349,7 @@ export function SettingsPanel({
           </ControlRow>
           {toggle('muted', '静音播放')}
           {toggle('nextChapter', '自动下一章')}
-          {draft.autoAnswer && (
-            <>
-              {toggle('autoSubmit', '自动提交章节作业')}
-              {draft.autoSubmit && numberInput('submitThreshold', '提交所需填入率（%）')}
-              <p class="hint">填入率不代表正确率。开启自动提交后，达到门槛就会请求提交章节作业。</p>
-            </>
-          )}
+          {draft.autoAnswer && toggle('autoSubmit', '自动提交章节作业')}
         </section>
         <section tabIndex={-1} aria-label="答题与切换">
           <h3>
@@ -366,6 +360,15 @@ export function SettingsPanel({
           <p class="hint">关闭后跳过章节作业、独立作业和考试，继续处理音视频、文档和电子书。</p>
           {draft.autoAnswer && (
             <>
+              {toggle('autoSubmitWork', '自动提交独立作业')}
+              {(draft.autoSubmit || draft.autoSubmitWork) && (
+                <>
+                  {numberInput('submitThreshold', '提交所需填入率（%）')}
+                  <p class="hint">
+                    填入率不代表正确率。开启章节或独立作业自动提交后，达到门槛就会请求提交。
+                  </p>
+                </>
+              )}
               {toggle('nextExam', '学习通考试自动切题')}
               {toggle('nextZhs', '智慧树自动切题')}
             </>

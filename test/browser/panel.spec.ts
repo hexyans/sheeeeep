@@ -252,6 +252,7 @@ test('saving automatic answers off and a custom speed persists both preferences'
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(page.getByRole('switch', { name: '自动提交章节作业' })).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: '自动提交独立作业' })).toHaveCount(0);
   await page.getByLabel('播放速率').selectOption('1.25');
   await page.getByRole('button', { name: '保存并应用' }).click();
   await expect
@@ -313,16 +314,36 @@ test('an invalid hidden submission threshold cannot silently lower the saved val
   await openTab(page, '设置');
   const threshold = page.getByLabel('提交所需填入率');
   const toggle = page.getByRole('switch', { name: '自动提交章节作业' });
+  const workToggle = page.getByRole('switch', { name: '自动提交独立作业' });
   const save = page.getByRole('button', { name: '保存并应用' });
   await threshold.fill('-1');
   await toggle.uncheck();
+  await expect(threshold).toBeVisible();
+  await workToggle.uncheck();
   await save.click();
   await expect(page.getByRole('status')).toContainText('设置已保存');
-  await toggle.check();
+  await workToggle.check();
   await expect(threshold).toHaveValue('90');
   await threshold.fill('0');
-  await toggle.uncheck();
+  await workToggle.uncheck();
   await save.click();
   await toggle.check();
   await expect(threshold).toHaveValue('0');
+});
+
+test('standalone work shortcut opens the answer section and toggles auto-submit', async ({
+  page,
+  visit,
+}) => {
+  await visit({ url: urls.work, settings: { apiKey: '' } });
+  const footer = page.locator('footer');
+  await expect(footer).toContainText('自动提交 · 100%');
+  await footer.getByRole('button', { name: '自动提交 · 100%' }).click();
+  const toggle = page.getByRole('switch', { name: '自动提交独立作业' });
+  await expect(toggle).toBeInViewport();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await page.getByRole('button', { name: '保存并应用' }).click();
+  await openTab(page, '日志');
+  await expect(footer).toContainText('手动提交');
 });

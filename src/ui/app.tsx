@@ -146,6 +146,7 @@ export function App({ page, url }: { page: Page; url: string }) {
             }
             autoAnswer={settings.autoAnswer}
             autoSubmit={settings.autoSubmit}
+            autoSubmitWork={settings.autoSubmitWork}
             threshold={settings.submitThreshold}
             visible={!minimized && tab === 'activity'}
             enabled={enabled}

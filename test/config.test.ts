@@ -30,8 +30,11 @@ test('new installs keep auto-submit at full coverage and do not write until edit
     panel: { x: null, y: null, minimized: false },
   });
   assert.ok(defaults.autoSubmit);
+  assert.ok(defaults.autoSubmitWork);
   assert.equal(defaults.submitThreshold, 100);
   assert.equal(storage.data.size, 0);
+  saveSettings(storage, { ...defaults, autoSubmitWork: false });
+  assert.equal(loadConfig(storage).settings.autoSubmitWork, false);
 });
 
 test('keeps local preview preferences without restoring a cleared API key', () => {

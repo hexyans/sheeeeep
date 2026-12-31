@@ -1,7 +1,7 @@
-import { delay } from '../core/async.ts';
+import { delay, waitFor } from '../core/async.ts';
 import { canClick } from '../core/dom.ts';
-import type { Task } from '../core/progress.ts';
-import { pageWindow } from '../core/runtime.ts';
+import { check, type Task } from '../core/progress.ts';
+import { pageMethod, pageWindow } from '../core/runtime.ts';
 import {
   judgementAttributes,
   roots,
@@ -11,8 +11,11 @@ import {
   type Layout,
   type QuestionSources,
 } from '../questions/read.ts';
-import { answerQuestions } from '../questions/run.ts';
+import { answerQuestions, canSubmit, type Coverage } from '../questions/run.ts';
 import { pageAction, watchPage } from './watch.ts';
+
+const submissions = new WeakSet<Document>();
+const confirmed = new WeakSet<Document>();
 
 interface Item {
   root: HTMLElement;
@@ -225,22 +228,188 @@ function navigation(zhs: boolean) {
   return { controls, next };
 }
 
+function workCompleted(doc: Document) {
+  const status = doc.querySelector('.workStatus,.work-status,.status,.mark_info')?.textContent;
+  if (status && /已完成|待批阅|已提交|提交成功/.test(status)) return true;
+  return (
+    !doc.querySelector('.questionLi') &&
+    /已完成|待批阅|已提交|提交成功/.test(doc.body?.innerText ?? '')
+  );
+}
+
+function confirmControl(doc: Document) {
+  const popok = doc.querySelector<HTMLElement>('#popok');
+  if (popok && canClick(popok)) return popok;
+  for (const dialog of doc.querySelectorAll<HTMLElement>(
+    '#workPop, #confirmSubWin, .popDiv, .AlertCon02, .maskDiv',
+  )) {
+    if (!dialog.getClientRects().length) continue;
+    for (const button of dialog.querySelectorAll<HTMLElement>('a, button')) {
+      if (!canClick(button)) continue;
+      const labels = [button.textContent, button.getAttribute('aria-label'), button.title]
+        .map((text) => (text ?? '').replace(/\s/g, ''))
+        .filter(Boolean);
+      if (
+        labels.length &&
+        labels.every((text) => /^(?:确认|确定|提交|确认提交|确定提交)$/.test(text))
+      ) {
+        return button;
+      }
+    }
+  }
+  return null;
+}
+
+async function submitWorkPage(count: () => Coverage, coverage: Coverage, task: Task) {
+  const page = pageWindow();
+  const { progress, settings, signal } = task;
+  const keepDraft = async (filled: number, reason: string) => {
+    progress.log(reason, 'warning');
+    if (filled > 0) {
+      const draftFn = (['saveWork', 'noSubmit'] as const).find(
+        (name) => typeof pageMethod(page, name, signal) === 'function',
+      );
+      if (draftFn && (await pageAction(page, draftFn, task))) {
+        progress.log('已请求平台暂存作业。');
+      }
+    }
+  };
+  if (coverage.blocker === 'request') {
+    await keepDraft(
+      coverage.filled,
+      '本轮出现图片或模型请求异常，已停止自动提交。请核对后重新检查。',
+    );
+    return;
+  }
+  if (!coverage.filled) {
+    progress.log('没有确认填入的题目，本次不会提交。', 'warning');
+    return;
+  }
+  if (coverage.blocker === 'review') {
+    await keepDraft(coverage.filled, '有填写结果未能确认，已停止自动提交。请手动核对。');
+    return;
+  }
+  if (!settings.autoSubmitWork || !canSubmit(coverage, settings.submitThreshold)) {
+    await keepDraft(
+      coverage.filled,
+      settings.autoSubmitWork
+        ? `填入率未达 ${settings.submitThreshold}%，保留作业供核对。`
+        : '自动提交已关闭，请手动提交。',
+    );
+    return;
+  }
+  const trigger = (['submitWork', 'btnBlueSubmit'] as const).find(
+    (name) => typeof pageMethod(page, name, signal) === 'function',
+  );
+  if (!trigger) {
+    progress.log('未找到提交功能，请核对答案并在作业页面手动提交。', 'warning');
+    return;
+  }
+  const confirmMethod = () =>
+    (['submitForm', 'submitCheckTimes'] as const).find(
+      (name) => typeof pageMethod(page, name, signal) === 'function',
+    );
+  if (
+    trigger === 'btnBlueSubmit' &&
+    !confirmMethod() &&
+    !document.querySelector('#popok, #workPop, #confirmSubWin, .popDiv, .AlertCon02')
+  ) {
+    progress.log('未找到确认提交功能，请手动提交。', 'warning');
+    return;
+  }
+  progress.setStage({ label: '准备提交' });
+  progress.log(`填入率已达 ${settings.submitThreshold}%，准备提交独立作业。`);
+  await delay(settings.interval * 1000, signal);
+  check(task);
+  if (workCompleted(document)) {
+    progress.setStage(null);
+    return;
+  }
+  const beforeSubmit = count();
+  if (!canSubmit(beforeSubmit, settings.submitThreshold)) {
+    progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
+    await keepDraft(beforeSubmit.filled, '填写结果已变化，已取消本次提交。');
+    return;
+  }
+  if (!(await pageAction(page, trigger, task))) {
+    progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
+    return;
+  }
+  await delay(settings.interval * 500, signal);
+  check(task);
+  if (workCompleted(document)) {
+    submissions.add(document);
+    confirmed.add(document);
+    progress.setStage(null);
+    progress.log('平台已确认作业状态。', 'success');
+    return;
+  }
+  if (!canSubmit(count(), settings.submitThreshold)) {
+    progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
+    progress.log('确认前填写结果已变化，请手动核对。', 'warning');
+    return;
+  }
+  const button = confirmControl(document);
+  const confirmFn = confirmMethod();
+  if (!button && !confirmFn) {
+    progress.setStage({ label: '待核对', hint: '请手动确认提交', warning: true });
+    progress.log('未找到确认提交功能，请手动确认提交。', 'warning');
+    return;
+  }
+  submissions.add(document);
+  if (button) {
+    button.click();
+  } else if (!(await pageAction(page, confirmFn!, task))) {
+    progress.setStage({ label: '待核对', hint: '请查看下方提醒', warning: true });
+    return;
+  }
+  progress.setStage({ label: '等待确认' });
+  progress.log('已请求提交，等待平台确认。');
+  const ok = await waitFor(() => workCompleted(document), signal, 8000, 300);
+  if (!ok) {
+    progress.setStage({ label: '待核对', hint: '请核对平台状态', warning: true });
+    progress.log('尚未收到平台确认，请核对作业状态。', 'warning');
+    return;
+  }
+  confirmed.add(document);
+  progress.setStage(null);
+  progress.log('平台已确认作业状态。', 'success');
+}
+
 export function watchQuestions(page: 'work' | 'exam' | 'zhs', task: Task) {
   const zhs = page === 'zhs';
   const layout = zhs ? 'zhs' : 'work';
   watchPage(task, watchList(layout, task.signal), same, async (items, child) => {
     const { progress, settings, signal } = child;
-    if (page === 'work') progress.clearRows();
+    if (page === 'work') {
+      if (workCompleted(document)) {
+        if (submissions.has(document) && !confirmed.has(document)) {
+          confirmed.add(document);
+          progress.setStage(null);
+          progress.log('平台已确认作业状态。', 'success');
+        } else if (!submissions.has(document)) {
+          progress.log('当前作业已完成。');
+        }
+        return;
+      }
+      if (submissions.has(document)) {
+        progress.setStage({ label: '待核对', hint: '请核对平台状态', warning: true });
+        progress.log('本页已请求提交，请核对平台状态。', 'warning');
+        return;
+      }
+      progress.clearRows();
+    }
     if (!items.length) {
       progress.log('等待题目加载，进入答题页面后会自动识别。');
       return;
     }
     const { count, report } = await answerQuestions(document, pageWindow(), layout, child);
-    const { filled, total } = report();
+    const coverage = report();
     if (page === 'work') {
-      progress.log('请核对答案并在作业页面手动提交。');
+      await submitWorkPage(count, coverage, child);
       return;
     }
+    const { filled, total } = coverage;
     if (!(zhs ? settings.nextZhs : settings.nextExam)) {
       progress.log('自动切题已关闭，请手动切换。');
       return;

@@ -95,3 +95,212 @@ test('WisdomTree rechecks shadow content without repeatedly querying the documen
   await page.waitForTimeout(1100);
   expect(await scans()).toBe(initial);
 });
+
+const workScript = `
+  <script>
+    window.saveWork = () => harness.events.push('draft');
+    window.submitWork = () => {
+      harness.events.push('submit');
+      const pop = document.getElementById('confirmSubWin');
+      if (pop) pop.hidden = false;
+    };
+  </script>`;
+
+test('standalone work defaults to auto-submit at 100% via #popok once', async ({ page, visit }) => {
+  await visit({
+    url: urls.work,
+    html:
+      `<div id="work">${choice('独立作业')}` +
+      `<div id="confirmSubWin" hidden>
+        <a id="popok" onclick="harness.events.push('confirm');document.getElementById('work').innerHTML='<p>已提交</p>'">确认</a>
+      </div></div>` +
+      workScript,
+    answers: [['B']],
+  });
+  await expect
+    .poll(() => events(page), { timeout: 9000 })
+    .toEqual(['option-1', 'submit', 'confirm']);
+  await expect(page.getByRole('log')).toContainText('平台已确认作业状态');
+  expect(await calls(page)).toHaveLength(1);
+});
+
+test('standalone work supports submitWork and submitForm without a modal button', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    html:
+      choice('独立作业') +
+      `<script>
+        window.saveWork = () => harness.events.push('draft');
+        window.submitWork = () => harness.events.push('submit');
+        window.submitForm = () => {
+          harness.events.push('confirm');
+          const status = document.createElement('div');
+          status.className = 'workStatus';
+          status.textContent = '待批阅';
+          document.body.append(status);
+        };
+      </script>`,
+    answers: [['A']],
+  });
+  await expect
+    .poll(() => events(page), { timeout: 9000 })
+    .toEqual(['option-0', 'submit', 'confirm']);
+  await expect(page.getByRole('log')).toContainText('平台已确认作业状态');
+});
+
+test('standalone work honors submitThreshold for partial submit', async ({ page, visit }) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 50 },
+    html:
+      choice('第一题') +
+      choice('第二题') +
+      `<div id="confirmSubWin" hidden>
+        <a id="popok" onclick="harness.events.push('confirm');document.body.innerHTML='<p>提交成功</p>'">确定</a>
+      </div>` +
+      workScript,
+    answers: [['A'], []],
+  });
+  await expect
+    .poll(() => events(page), { timeout: 9000 })
+    .toEqual(['option-0', 'submit', 'confirm']);
+});
+
+test('standalone work saves a draft when fill is below submitThreshold', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 60 },
+    html: choice('第一题') + choice('第二题') + workScript,
+    answers: [['A'], []],
+  });
+  await expect(page.getByRole('log')).toContainText('填入率未达 60%');
+  await expect(page.getByRole('log')).toContainText('已请求平台暂存');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('standalone work with autoSubmitWork disabled saves a draft instead of submitting', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    settings: { autoSubmitWork: false },
+    html: choice('独立作业') + workScript,
+    answers: [['A']],
+  });
+  await expect(page.getByRole('log')).toContainText('自动提交已关闭');
+  await expect(page.getByRole('log')).toContainText('已请求平台暂存');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('standalone work blocks auto-submit on rate limit even at zero threshold', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 0 },
+    html:
+      choice('第一题') +
+      choice('第二题') +
+      `<div id="confirmSubWin" hidden><a id="popok" onclick="harness.events.push('confirm')">确认</a></div>` +
+      workScript,
+    answers: [['A'], 429, ['B']],
+  });
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  await expect(page.getByRole('log')).toContainText('已请求平台暂存');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('standalone work blocks auto-submit on malformed answer response', async ({ page, visit }) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 50 },
+    html: choice('第一题') + choice('第二题') + workScript,
+    answers: [['A'], ['']],
+  });
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('standalone work blocks auto-submit on failed image download', async ({ page, visit }) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 50 },
+    html: choice('第一题') + choice('图示<img data-src="/diagram.png">') + workScript,
+    answers: [['A'], 503],
+  });
+  await expect(page.getByRole('log')).toContainText('模型请求异常');
+  expect(await events(page)).toEqual(['option-0', 'draft']);
+});
+
+test('standalone work cancels submit and saves draft when answers change before submit', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    settings: { submitThreshold: 50 },
+    html:
+      choice('第一题') +
+      choice('第二题') +
+      `<div id="confirmSubWin" hidden><a id="popok" onclick="harness.events.push('confirm')">确认</a></div>` +
+      workScript,
+    answers: [['A'], ['B']],
+  });
+  await expect(page.getByRole('log')).toContainText('准备提交');
+  await page
+    .locator('.answerBg')
+    .first()
+    .evaluate((el) => el.setAttribute('aria-checked', 'false'));
+  await expect(page.getByRole('log')).toContainText('已取消本次提交');
+  expect(await events(page)).toEqual(['option-0', 'option-1', 'draft']);
+});
+
+test('standalone work stops without confirming when answers change during confirmation', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    html:
+      choice('独立作业') +
+      `<div id="confirmSubWin" hidden><a id="popok" onclick="harness.events.push('confirm')">确认</a></div>
+      <script>
+        window.saveWork = () => harness.events.push('draft');
+        window.submitWork = () => {
+          harness.events.push('submit');
+          document.getElementById('confirmSubWin').hidden = false;
+          document.querySelector('.answerBg').setAttribute('aria-checked', 'false');
+        };
+      </script>`,
+    answers: [['A']],
+  });
+  await expect(page.getByRole('log')).toContainText('确认前填写结果已变化');
+  expect(await events(page)).toEqual(['option-0', 'submit']);
+});
+
+test('unacknowledged standalone work submit cannot be repeated on retry', async ({
+  page,
+  visit,
+}) => {
+  await visit({
+    url: urls.work,
+    html:
+      choice('独立作业') +
+      `<div id="confirmSubWin" hidden><a id="popok" onclick="harness.events.push('confirm')">确认</a></div>` +
+      workScript,
+    answers: [['A']],
+  });
+  await expect(page.getByRole('log')).toContainText('尚未收到平台确认', { timeout: 13500 });
+  await page.getByRole('button', { name: '重新检查' }).click();
+  await expect(page.getByRole('log')).toContainText('本页已请求提交');
+  expect(await events(page)).toEqual(['option-0', 'submit', 'confirm']);
+  expect(await calls(page)).toHaveLength(1);
+});

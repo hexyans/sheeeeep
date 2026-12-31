@@ -3,8 +3,11 @@ import { getEditor, readEditorText } from '../core/editor.ts';
 
 const actions = [
   'noSubmit',
+  'saveWork',
   'btnBlueSubmit',
   'submitCheckTimes',
+  'submitWork',
+  'submitForm',
   'onchangepage',
   'getTheNextQuestion',
 ];

@@ -8,6 +8,7 @@ interface ActivityProps extends OverviewProps {
   visible: boolean;
   autoAnswer: boolean;
   autoSubmit: boolean;
+  autoSubmitWork: boolean;
   threshold: number;
   newLayout?: string;
   clear: () => void;
@@ -50,7 +51,8 @@ export function Activity(props: ActivityProps) {
     [visible, entries, open],
   );
   if (!visible) return null;
-  const section = props.autoAnswer ? '章节' : '答题';
+  const section = props.page === 'chapter' && props.autoAnswer ? '章节' : '答题';
+  const autoSubmitEnabled = props.page === 'chapter' ? props.autoSubmit : props.autoSubmitWork;
   return (
     <>
       <Overview {...props} />
@@ -110,7 +112,9 @@ export function Activity(props: ActivityProps) {
             新版章节
             <Icon name="arrow" />
           </a>
-        ) : props.page === 'chapter' || (props.page === 'course' && !props.autoAnswer) ? (
+        ) : props.page === 'chapter' ||
+          props.page === 'work' ||
+          (props.page === 'course' && !props.autoAnswer) ? (
           <Button
             class="mode-label"
             icon="shield"
@@ -120,7 +124,7 @@ export function Activity(props: ActivityProps) {
           >
             {!props.autoAnswer
               ? '自动答题已关闭'
-              : props.autoSubmit
+              : autoSubmitEnabled
                 ? '自动提交 · ' + props.threshold + '%'
                 : '手动提交'}
           </Button>
