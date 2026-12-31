@@ -64,15 +64,6 @@ p,
   max-inline-size: var(--measure);
   text-wrap: pretty;
 }
-.panel.activity {
-  height: var(--activity-height);
-}
-.panel[data-fit] {
-  height: auto;
-}
-.panel[data-fit] :is(.body, [role='tabpanel'], .results) {
-  flex-basis: auto;
-}
 .panel.minimized {
   width: var(--mini-width);
   height: auto;

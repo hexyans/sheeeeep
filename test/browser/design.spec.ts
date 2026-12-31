@@ -234,7 +234,7 @@ test('the course overview keeps the status above the model link and the log in p
   const version = panel.locator('.version');
   await expect(version).toBeVisible();
   expect(await version.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expect(panel).toHaveCSS('height', '440px');
+  await expect(panel).toHaveCSS('height', '536px');
   await expect(title.locator('strong')).toHaveText('学习通 · 课程首页');
   await expect(title.locator('strong')).toHaveCSS('height', '24px');
   await expect(title.locator('.live')).toHaveText('待配置模型');

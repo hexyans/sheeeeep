@@ -157,7 +157,7 @@ test('logs fill the available space before scrolling without moving the footer',
   page,
   visit,
 }) => {
-  await page.setViewportSize({ width: 1080, height: 547 });
+  await page.setViewportSize({ width: 1080, height: 700 });
   await visit({ url: urls.course });
   const panel = page.getByRole('complementary');
   await expect(panel.locator('img')).toHaveCount(0);
@@ -171,7 +171,7 @@ test('logs fill the available space before scrolling without moving the footer',
   const footer = await panel.locator('footer').boundingBox();
   const first = await entries.first().boundingBox();
   expect(initial.width).toBe(288);
-  expect(initial.height).toBe(440);
+  expect(initial.height).toBe(536);
   const widths = await panel
     .getByRole('tab')
     .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().width));
@@ -192,6 +192,10 @@ test('logs fill the available space before scrolling without moving the footer',
   await expect(entries.last()).toBeInViewport({ ratio: 1 });
   await retry.click();
   await expect(entries).toHaveCount(7);
+  for (let count = 8; count < 20 && !(await log.evaluate((el) => el.scrollTop)); count++) {
+    await retry.click();
+    await expect(entries).toHaveCount(count);
+  }
   await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(entries.last()).toBeInViewport({ ratio: 1 });
   expect(await panel.boundingBox()).toEqual(initial);
@@ -216,6 +220,7 @@ test('logs fill the available space before scrolling without moving the footer',
   expect(settings.x).toBe(initial.x);
   expect(settings.y).toBe(initial.y);
   expect(settings.width).toBe(initial.width);
+  expect(settings.height).toBe(initial.height);
   await expect(page.getByRole('button', { name: '保存并应用' })).toBeInViewport();
 });
 
@@ -266,7 +271,7 @@ test('chapter and model shortcuts open the intended section while preserving edi
   expect(await page.evaluate(() => window.harness.writes)).toEqual([]);
 });
 
-test('a single short answer fits in a low panel without moving the header or shrinking text', async ({
+test('a single short answer keeps the standard panel height without moving the header or shrinking text', async ({
   page,
   visit,
 }) => {
@@ -279,7 +284,8 @@ test('a single short answer fits in a low panel without moving the header or shr
   await expect(page.getByRole('button', { name: '定位第 1 题' })).toBeInViewport();
   const after = (await panel.boundingBox())!;
   expect(after.y).toBe(before.y);
-  expect(after.height).toBeLessThan(320);
+  expect(after.width).toBe(288);
+  expect(after.height).toBe(536);
   await page.getByLabel('搜索题目或答案').fill('不匹配');
   await expect(page.getByRole('button', { name: '显示全部题目' })).toBeInViewport();
   await page.getByRole('button', { name: '显示全部题目' }).click();

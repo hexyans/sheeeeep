@@ -38,7 +38,6 @@ export function App({ page, url }: { page: Page; url: string }) {
       ref={ref}
       lang="zh-CN"
       class={'panel ' + (minimized ? 'minimized' : tab)}
-      data-fit={tab === 'answers' && totals.total < 4 ? '' : undefined}
       aria-label={__NAME__}
       data-theme={resolvedTheme}
       onKeyDown={(e) => e.stopPropagation()}
